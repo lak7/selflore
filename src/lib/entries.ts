@@ -13,6 +13,11 @@ export function inferLevel(kind: string | undefined): Level {
   return kind === "decision" ? "design" : "detail";
 }
 
+/** One spelling per skill ("React " and "react" are the same hub): trimmed, lowercased, single spaces. */
+export function normalizeSkill(s: unknown): string {
+  return String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export const MAX_BODY_WORDS = 150; // PRD says ~120; small grace before rejecting
 export const MAX_SNIPPET_LINES = 40;
 
@@ -191,7 +196,7 @@ function normalize(p: Partial<Entry>, id: string): Entry {
     commit: String(p.commit ?? ""),
     kind: (p.kind ?? "concept") as Kind,
     level: LEVELS.includes(p.level as Level) ? (p.level as Level) : inferLevel(p.kind),
-    skill: String(p.skill ?? ""),
+    skill: normalizeSkill(p.skill),
     paths: Array.isArray(p.paths) ? p.paths.map(String) : p.paths ? [String(p.paths)] : [],
     testable: String(p.testable ?? ""),
     suppressed: p.suppressed === true,

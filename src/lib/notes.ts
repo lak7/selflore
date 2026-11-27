@@ -15,6 +15,18 @@ export function weekStart(now: Date): string {
   return localDate(d);
 }
 
+/**
+ * Local Monday of the week an entry date (YYYY-MM-DD) or a timestamp falls in. Entry dates are
+ * local calendar days, so a date-only string is read as that local day, never as UTC midnight.
+ */
+export function weekOfDate(d: Date | string): string {
+  if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    const [y, m, day] = d.split("-").map(Number);
+    return weekStart(new Date(y, m - 1, day));
+  }
+  return weekStart(new Date(d));
+}
+
 export interface NotesInput {
   entries: Entry[];
   tested: Set<string>;

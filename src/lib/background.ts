@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { effectiveFocus, readConfig, type Config } from "./config.js";
-import { validateEntry, type Entry, type Kind, type Level } from "./entries.js";
+import { listEntries, normalizeSkill, validateEntry, type Entry, type Kind, type Level } from "./entries.js";
 import { capturePrompt } from "./capture-prompt.js";
 import { projectInfo, storeEntry } from "./commands.js";
 import { paths } from "./paths.js";
@@ -143,13 +143,22 @@ export function askClaude(systemPrompt: string, input: string, model: string | n
   }
 }
 
+/** Skills worth reusing: the keep-sharp areas plus what this project's entries already use, most used first. */
+export function knownSkills(project: string, keepSharp: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const e of listEntries()) if (e.project === project && e.skill) counts.set(e.skill, (counts.get(e.skill) ?? 0) + 1);
+  const used = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s]) => s);
+  return [...new Set([...keepSharp.map(normalizeSkill).filter(Boolean), ...used])].slice(0, 20);
+}
+
 /** Ask the capture model for entries from an excerpt and store them. Returns how many were stored. */
 export function runCapture(opts: RunCaptureOpts): number {
   if (!opts.excerpt.trim()) return 0;
   const config = readConfig();
-  const focus = effectiveFocus(config, projectInfo(opts.cwd).project);
+  const project = projectInfo(opts.cwd).project;
+  const focus = effectiveFocus(config, project);
   const reply = (opts.ask ?? askClaude)(
-    capturePrompt(config, focus),
+    capturePrompt(config, focus, knownSkills(project, config.keep_sharp)),
     `Session excerpt (most recent work):\n\n${opts.excerpt}`,
     captureModel(config, opts.sessionModel),
   );

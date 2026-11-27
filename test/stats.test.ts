@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/lib/entries.js";
 import type { Result } from "../src/lib/results.js";
-import { renderStats, weekOf } from "../src/lib/stats.js";
+import { weekOfDate } from "../src/lib/notes.js";
+import { computeStats, renderStats } from "../src/lib/stats.js";
 
 const entry = (id: string, date: string, skill: string, project = "acme"): Entry => ({
   id,
@@ -29,10 +30,36 @@ const result = (entry_id: string, ts: string, skill: string, grade: Result["grad
 });
 
 describe("stats", () => {
-  it("weekOf returns the Monday", () => {
-    expect(weekOf("2026-10-01")).toBe("2026-09-28"); // Thursday
-    expect(weekOf("2026-10-04")).toBe("2026-09-28"); // Sunday
-    expect(weekOf("2026-10-05T08:00:00Z")).toBe("2026-10-05"); // Monday
+  it("weekOfDate returns the local Monday, the same week the notes page uses", () => {
+    expect(weekOfDate("2026-10-01")).toBe("2026-09-28"); // Thursday
+    expect(weekOfDate("2026-10-04")).toBe("2026-09-28"); // Sunday
+    expect(weekOfDate("2026-10-05")).toBe("2026-10-05"); // Monday: a date-only string is a local day, not UTC midnight
+    // Late Sunday evening and just after midnight, in whatever zone the tests run in.
+    expect(weekOfDate(new Date(2026, 9, 4, 23, 30))).toBe("2026-09-28");
+    expect(weekOfDate(new Date(2026, 9, 5, 0, 30))).toBe("2026-10-05");
+    expect(weekOfDate(new Date(2026, 9, 5, 0, 30).toISOString())).toBe("2026-10-05");
+  });
+
+  it("computes the numbers behind the text, with skills normalised", () => {
+    const s = computeStats({
+      entries: [entry("a", "2026-09-29", "debugging"), entry("b", "2026-09-30", "react")],
+      results: [
+        result("a", "2026-10-02T10:00:00Z", "debugging", "got"),
+        result("b", "2026-10-02T10:05:00Z", " React ", "missed"),
+        result("b", "2026-10-09T10:00:00Z", "react", "got", true),
+      ],
+      queue: { b: { entry_id: "b", due: ["2026-10-23T00:00:00Z"], streak: 1, added_at: "" } },
+      rating: 5,
+      now: new Date("2026-10-10T00:00:00Z"),
+    });
+    expect(s.skills).toEqual(["debugging", "react"]);
+    expect(s.overall).toEqual({ pass: 2, total: 3 });
+    expect(s.by_skill.react).toEqual({ pass: 1, total: 2 });
+    expect(s.by_project.acme).toEqual({ pass: 2, total: 3 });
+    expect(s.first).toEqual({ pass: 1, total: 2 });
+    expect(s.retest).toEqual({ pass: 1, total: 1 });
+    expect(s.weeks.map((w) => [w.week, w.entries, w.total])).toEqual([["2026-09-28", 2, 2], ["2026-10-05", 0, 1]]);
+    expect([s.backlog, s.overdue]).toEqual([1, 0]);
   });
 
   it("renders weekly rows, per-skill pass rates and the rating gap", () => {

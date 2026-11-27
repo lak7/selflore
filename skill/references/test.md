@@ -21,6 +21,18 @@ Each entry has `testable`, a `body` (the answer key, usually with a code snippet
 - **Include every due retest.** Then fill the rest up to `target_questions` with `fresh` entries. Match `target_split` as closely as the available entries allow, and within each level weight toward the `keep_sharp` areas. If there are fewer than 10 entries in total, ask fewer questions. Never pad.
 - Fresh entries you skip stay untested and roll into next week.
 
+### Scoped test (a project or a skill)
+
+If the user named a project or a skill (`/selflore test nebula/v0`, `/selflore test react`), load only that cluster:
+
+```bash
+{{SL}} quiz-input --project <name>     # and/or --skill <name>
+```
+
+- Project names look like `parent/dir`. If the argument doesn't match one, try it as a skill. If both lists come back empty, say so and stop.
+- A scoped pool includes stale entries, so `stale_count` is 0. This is how old untested lore gets recovered.
+- Open with `selflore test — <scope> — N questions`. Everything else works as below, with one exception: **skip step 4's `finish-test`**. A scoped test doesn't count as the weekly test, so say that in the summary.
+
 ## 2. Build the questions (before asking the first one)
 
 There is one question per entry. The entry's `level` decides the question family. Pick the best type within it:

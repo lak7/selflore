@@ -41,7 +41,7 @@ function parseBody(body: string): Record<string, unknown> {
 export function handle(req: Req, opts: { port: number; token: string; now?: Date }): Res {
   const now = opts.now ?? new Date();
   if (req.host !== `127.0.0.1:${opts.port}` && req.host !== `localhost:${opts.port}`) return json(403, { error: "bad host" });
-  const path = req.url.split("?")[0];
+  const [path, search = ""] = req.url.split("?");
 
   if (req.method === "GET" && path === "/")
     return { status: 200, type: "text/html; charset=utf-8", body: renderNotesHtml({ ...buildNotesData(now), server: true }) };
@@ -49,7 +49,11 @@ export function handle(req: Req, opts: { port: number; token: string; now?: Date
   if (!sameToken(req.token, opts.token)) return json(403, { error: "bad token" });
 
   if (req.method === "GET" && path === "/api/health") return json(200, { ok: true });
-  if (req.method === "GET" && path === "/api/quiz") return json(200, { questions: buildWebQuiz(now) });
+  if (req.method === "GET" && path === "/api/quiz") {
+    const q = new URLSearchParams(search);
+    const scope = { project: q.get("project") || undefined, skill: q.get("skill") || undefined };
+    return json(200, { questions: buildWebQuiz(now, scope) });
+  }
 
   const body = parseBody(req.body);
   const id = typeof body.entry_id === "string" ? body.entry_id : "";
@@ -60,7 +64,8 @@ export function handle(req: Req, opts: { port: number; token: string; now?: Date
     });
     if (r.code !== 0) return json(400, { error: r.out });
     // Any answer counts as having tested this week, so a test left halfway still resets the nudge.
-    finishTest(now);
+    // A cluster test doesn't: a few questions on one project are not the weekly test.
+    if (body.scoped !== true) finishTest(now);
     return json(200, { message: r.out });
   }
   if (req.method === "POST" && path === "/api/suppress") {

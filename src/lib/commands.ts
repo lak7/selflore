@@ -16,6 +16,7 @@ import {
   inferLevel,
   listEntries,
   MERGE_SIMILARITY,
+  normalizeSkill,
   parseEntry,
   readEntry,
   similarity,
@@ -133,7 +134,7 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
       ...target,
       kind: parsed.kind!,
       level,
-      skill: String(parsed.skill),
+      skill: normalizeSkill(parsed.skill),
       paths: [...new Set([...target.paths, ...paths])],
       testable,
       commit: commit || target.commit,
@@ -153,7 +154,7 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
     commit,
     kind: parsed.kind!,
     level,
-    skill: String(parsed.skill),
+    skill: normalizeSkill(parsed.skill),
     paths,
     testable,
     suppressed: false,
@@ -202,6 +203,16 @@ export function targetSplit(entries: Entry[], config = readConfig()): { design: 
 type PoolEntry = Entry & { focus: FocusMode };
 type RetestEntry = PoolEntry & { retest: { streak: number; due: string } };
 
+/** A cluster to test on its own: one project, one skill, or both. */
+export interface QuizScope {
+  project?: string;
+  skill?: string;
+}
+
+export function isScoped(scope?: QuizScope): boolean {
+  return Boolean(scope?.project || scope?.skill);
+}
+
 export interface QuizPool {
   now: string;
   config: { rating: number; keep_sharp: string[]; last_test_at: string | null };
@@ -212,15 +223,22 @@ export interface QuizPool {
   fresh: PoolEntry[];
 }
 
-/** The material for this week's quiz: due retests and fresh entries. Answered entries drop out on their own. */
-export function quizPool(now = new Date()): QuizPool {
+/**
+ * The material for a quiz: due retests and fresh entries. Answered entries drop out on their own.
+ * With a scope it is a cluster test: only that project/skill, and stale entries are back in, since
+ * picking a cluster is how old untested lore gets recovered.
+ */
+export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
   const config = readConfig();
   const results = readResults();
   const tested = testedEntryIds(results);
   const queue = readQueue();
   const due = dueItems(queue, now);
   const dueIds = new Set(due.map((d) => d.entry_id));
-  const entries = listEntries().filter((e) => !e.suppressed);
+  const skill = scope.skill ? normalizeSkill(scope.skill) : "";
+  const entries = listEntries().filter(
+    (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!skill || e.skill === skill),
+  );
   const cutoff = staleBefore(now);
   const withFocus = (e: Entry): PoolEntry => ({ ...e, focus: effectiveFocus(config, e.project).mode });
 
@@ -229,7 +247,7 @@ export function quizPool(now = new Date()): QuizPool {
     .map((e) => ({ ...withFocus(e), retest: { streak: queue[e.id].streak, due: queue[e.id].due[0] } }));
   const untested = entries.filter((e) => !tested.has(e.id) && !queue[e.id]);
   // Untested for 3+ weeks: out of the quiz pool (still visible in notes), so a heavy week can't create an endless backlog.
-  const fresh = untested.filter((e) => e.date >= cutoff);
+  const fresh = isScoped(scope) ? untested : untested.filter((e) => e.date >= cutoff);
 
   return {
     now: now.toISOString(),
@@ -243,8 +261,8 @@ export function quizPool(now = new Date()): QuizPool {
 }
 
 /** Everything the skill needs to build this week's quiz, as JSON. */
-export function quizInput(now = new Date()): CmdResult {
-  return ok(JSON.stringify(quizPool(now), null, 2));
+export function quizInput(now = new Date(), scope: QuizScope = {}): CmdResult {
+  return ok(JSON.stringify(quizPool(now, scope), null, 2));
 }
 
 export interface WebQuestion {
@@ -267,8 +285,8 @@ export interface WebQuestion {
  * then fresh entries up to QUIZ_SIZE following the focus split (keep_sharp skills first, then
  * oldest). Never padded: if a level runs short, the other level fills in.
  */
-export function buildWebQuiz(now = new Date()): WebQuestion[] {
-  const pool = quizPool(now);
+export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuestion[] {
+  const pool = quizPool(now, scope);
   const sharp = new Set(pool.config.keep_sharp.map((s) => s.toLowerCase()));
   const rank = (a: Entry, b: Entry) =>
     Number(sharp.has(b.skill.toLowerCase())) - Number(sharp.has(a.skill.toLowerCase())) || a.id.localeCompare(b.id);

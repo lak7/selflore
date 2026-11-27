@@ -28,7 +28,7 @@ Work normally. selflore never interrupts you:
 - **quiet**: Claude gets a one-line hint with your next message and logs at a natural pause.
 - **off**: only `/selflore log`.
 
-There's no cap. Near-duplicates are merged into the existing entry. Entries untested for 3 weeks drop out of the quiz but stay in notes.
+There's no cap. Near-duplicates are merged into the existing entry. Entries untested for 3 weeks drop out of the weekly quiz but stay in notes, marked stale. A cluster test (below) brings them back.
 
 **Focus** sets what gets captured:
 - `details`: language and library specifics;
@@ -46,13 +46,17 @@ selflore focus --reset --project          # back to the global setting
 
 | Command | What it does |
 |---|---|
-| `/selflore test` | Weekly quiz, about 10 questions and about 20 minutes. Each answer is graded immediately as got it, partial or missed, with an explanation. Say `unfair` to drop a question for good. |
+| `/selflore test` | Weekly quiz, about 10 questions and about 20 minutes. Add a project or skill (`/selflore test nebula/v0`, `/selflore test react`) for a short cluster test on just that; it includes stale entries and doesn't count as the weekly test. Each answer is graded immediately as got it, partial or missed, with an explanation. Say `unfair` to drop a question for good. |
 | `/selflore log` | Log the current thing manually. Also covers work done outside Claude Code. |
-| `/selflore notes` | Opens a page in your browser with everything captured this week, grouped by day, with answers hidden until you click. You can browse weeks and filter. In the terminal, run `npx selflore notes` (`--all`, `--project <name>`, or `--text` for plain text). |
-
-**Testing from the browser.** The notes page has a **Take test** button. It picks the same questions as `/selflore test` (due retests first, then fresh entries). For each one you write your answer, reveal the answer key and grade yourself: got it, partial or missed. Each grade is saved the moment you click, so you can stop at any point: answered questions count, and unanswered ones come back next time. **Skip** records nothing. **Unfair question** drops the entry for good. No model is called here, so the grading is up to you; `/selflore stats` shows how many answers were self-graded.
+| `/selflore notes` | Opens a page in your browser with everything captured this week, grouped by day, with answers hidden until you click. You can browse weeks and filter. Three views: **List**, **Graph** and **Stats**. In the terminal, run `npx selflore notes` (`--all`, `--project <name>`, or `--text` for plain text). |
 | `/selflore focus` | Same as `selflore focus` above, from inside Claude Code. |
 | `/selflore stats` | Weekly table: entries, questions, pass rate overall and by skill, retest backlog, and self-rating vs. observed pass rate. |
+
+**Testing from the browser.** The notes page has a **Take test** button. It picks the same questions as `/selflore test` (due retests first, then fresh entries). For each one you write your answer, reveal the answer key and grade yourself: got it, partial or missed. Each grade is saved the moment you click, so you can stop at any point: answered questions count, and unanswered ones come back next time. **Skip** records nothing. **Unfair question** drops the entry for good. No model is called here, so the grading is up to you; `/selflore stats` shows how many answers were self-graded.
+
+**The graph.** The Graph view draws you → hubs → entries, with related entries (same files, or similar questions) joined by dashed lines. Group the hubs by project, skill or kind. Each dot shows how well you know that entry: got it, partial, missed, untested or stale, by colour and shape, so the picture is a map of your gaps. Search and filters prune it live. Click a dot for the entry, or a hub for its counts and **Test this cluster**. The same cluster test is offered in the List view whenever a project or skill filter is on.
+
+**Stats in the page.** The Stats view shows pass rates by level, skill, project and week for the entries in view.
 
 ## Remove
 
