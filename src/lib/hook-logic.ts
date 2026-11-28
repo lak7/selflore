@@ -5,7 +5,9 @@ import { anyTrigger, describeTriggers, detectTriggers, MIN_LINES, readTranscript
 import { listEntries } from "./entries.js";
 import { sessionStartContext } from "./nudge.js";
 import { slCommand } from "./install.js";
-import { surface } from "./surface.js";
+import { projectOf, surface } from "./surface.js";
+import { appendSignal, readSignals } from "./signals.js";
+import { clearPending, pendingFor, recordWork, struggleLine } from "./struggle.js";
 import type { HookInput } from "../hooks/io.js";
 
 export type StopOutcome = "none" | "off" | "locked" | "spawned" | "spawn-failed" | "pending";
@@ -37,6 +39,8 @@ export function handleStop(input: HookInput, deps: StopDeps = {}): StopOutcome {
     minLines: MIN_LINES[config.capture_intensity],
     keepWrite: deps.keepWrite ?? keepWriteFor(cwd),
   });
+  // What the work itself says: loops on the same files, and edits that went without trouble.
+  recordWork({ session: input.session_id, cwd, triggers, offers: config.offers, now });
   // No triggers: leave the offset where it is, so small steps across turns are judged together.
   if (!anyTrigger(triggers)) return "none";
 
@@ -77,7 +81,20 @@ export function handlePromptSubmit(input: HookInput, now = new Date()): string {
     mayOffer: config.offers && !session.offered,
   });
   if (found.text) lines.push(found.text);
-  if (found.offered) updateSession(input.session_id, { offered: true });
+  let offered = found.offered;
+
+  // A struggle offer queued by the Stop hook: delivered once, in the project it is about.
+  if (config.offers && !session.offered && !offered) {
+    const project = projectOf(input.cwd ?? process.cwd());
+    const pending = pendingFor(project, now, readSignals());
+    if (pending) {
+      lines.push(struggleLine(pending, project, slCommand()));
+      appendSignal({ type: "offer", ts: now.toISOString(), session: input.session_id, project, kind: "struggle", key: pending.area });
+      clearPending(project);
+      offered = true;
+    }
+  }
+  if (offered) updateSession(input.session_id, { offered: true });
 
   if (config.capture === "quiet" && session.pending) {
     updateSession(input.session_id, { pending: null });

@@ -4,6 +4,7 @@ import { readStdin } from "./hooks/io.js";
 import {
   addEntry,
   finishTest,
+  heatCmd,
   recallCmd,
   showCmd,
   focusArgs,
@@ -30,6 +31,7 @@ const USAGE = `usage: sl <command>
   suppress <id>                           flag an entry as unfair; never test it again
   finish-test
   stats [--project <name>]
+  heat [--project <name>] [--json]        where the user gets stuck: the hottest project + topic areas, and why
   notes [--all] [--project <name>] [--text]  open the notes page, with an in-page test (or print text)
   focus [details|design|mixed] [--balance design|balanced|details] [--project] [--reset]`;
 
@@ -79,6 +81,8 @@ async function main(argv: string[]): Promise<CmdResult> {
       return suppressCmd(sub);
     case "finish-test":
       return finishTest();
+    case "heat":
+      return heatCmd({ project: flag(args, "project"), json: args.includes("--json") });
     case "stats":
       return statsCmd(flag(args, "project"));
     case "focus":

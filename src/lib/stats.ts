@@ -19,7 +19,8 @@ export interface StatsInput {
   queue: Queue;
   rating: number;
   project?: string;
-  now?: Date;
+  /** "Where you get stuck" lines, shown first. */
+  hot?: string[];
 }
 
 export interface Rate {
@@ -127,6 +128,7 @@ export function renderStats(input: StatsInput): string {
   const lines = [
     `selflore stats${project ? ` — ${project}` : ""}`,
     "",
+    ...(input.hot?.length ? [...input.hot, ""] : []),
     table(["week of", "entries", "questions", "pass", ...shown.map((k) => `pass:${k}`)], rows),
     "",
     `overall pass rate      ${p(s.overall)} (${s.overall.pass}/${s.overall.total})`,

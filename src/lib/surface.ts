@@ -14,19 +14,20 @@ import { appendSignal, earlierAsk, readSignals, snoozed, type Signal } from "./s
 export const SURFACE_MIN = 0.5;
 export const SURFACE_LIMIT = 3;
 
-/** Last two path segments of the repo root (the folder with `.git`), or of `dir` itself. Matches projectInfo() without running git. */
-export function projectOf(dir: string): string {
-  let cur = path.resolve(dir);
-  let root = cur;
-  for (;;) {
-    if (fs.existsSync(path.join(cur, ".git"))) {
-      root = cur;
-      break;
-    }
+/** The repo root (the nearest folder with `.git`), or `dir` itself. No git process: this runs on every prompt. */
+export function repoRoot(dir: string): string {
+  const start = path.resolve(dir);
+  for (let cur = start; ; ) {
+    if (fs.existsSync(path.join(cur, ".git"))) return cur;
     const up = path.dirname(cur);
-    if (up === cur) break;
+    if (up === cur) return start;
     cur = up;
   }
+}
+
+/** Last two path segments of the repo root. Matches projectInfo() without running git. */
+export function projectOf(dir: string): string {
+  const root = repoRoot(dir);
   return root.split(path.sep).filter(Boolean).slice(-2).join("/") || root;
 }
 

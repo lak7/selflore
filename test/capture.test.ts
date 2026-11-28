@@ -178,7 +178,7 @@ describe("hooks never block", () => {
 
   it("the built hook scripts never output a block decision and do nothing under SELFLORE_BG", () => {
     setup({ capture: "quiet" });
-    append(write(path.join(cwd, "src/real.ts"), 50));
+    append(write(path.join(cwd, "src/real.ts"), 90));
     const run = (script: string, env: Record<string, string> = {}) =>
       execFileSync(process.execPath, [path.join(cwd, "dist/hooks", script)], {
         input: JSON.stringify(input()),

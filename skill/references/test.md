@@ -8,11 +8,13 @@ Look at what came after `test`:
 
 | The user wrote | Run |
 |---|---|
-| nothing (`/selflore test`) | `{{SL}} quiz-input` |
+| nothing (`/selflore test`) | First `{{SL}} heat --json` (see below), then `{{SL}} quiz-input` with whatever they pick |
 | a project (`test nebula/v0`; names look like `parent/dir`) | `{{SL}} quiz-input --project <name>` |
 | a topic (`test react`) | `{{SL}} quiz-input --topic <name>` |
 
 If a name matches neither a project nor a topic (both lists come back empty), say so in one line and stop.
+
+**No scope given.** `{{SL}} heat --json` lists the areas where the user gets stuck (a project and a topic, with why). If it lists any, offer up to three of them plus "recent work" in one short message and let the user pick; then load that scope (`--project <project> --topic <topic>`), or plain `{{SL}} quiz-input` for recent work. If it lists none, go straight to `{{SL}} quiz-input`. In weekly mode skip the choice and run the weekly test.
 
 The JSON has:
 - `config`: `rating`, `keep_sharp`, `cadence`;
@@ -25,7 +27,6 @@ Each entry has `testable`, a `body` (the answer key, usually with a code snippet
 Choosing the questions:
 - If both lists are empty, say there is nothing to test there and stop.
 - Ask **3 to 5** questions: every `retests` entry first (up to 5), then `fresh` entries. Follow `target_split` roughly, and within a level prefer the `keep_sharp` areas. Never pad.
-- With no scope, tell the user in the opening line that they can name a project or topic instead.
 - **Weekly mode** (`config.cadence` is `weekly` and the user gave no scope): ask about 10 instead, and run `finish-test` at the end.
 
 ## 2. Build the questions (before asking the first one)

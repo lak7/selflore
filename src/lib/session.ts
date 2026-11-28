@@ -8,9 +8,10 @@ export interface SessionState {
   pending: string | null; // quiet mode: trigger summary waiting to be hinted on the next prompt
   capturing_since: string | null; // background mode: lock while a capture worker runs (ISO time)
   offered: boolean; // selflore has made its one offer in this session
+  signaled: string[]; // loop/touch signals already logged for this session, so a re-scanned chunk isn't counted twice
 }
 
-const EMPTY: SessionState = { entries: [], scanned_offset: 0, pending: null, capturing_since: null, offered: false };
+const EMPTY: SessionState = { entries: [], scanned_offset: 0, pending: null, capturing_since: null, offered: false, signaled: [] };
 
 function file(sessionId: string): string {
   return path.join(paths.state(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);

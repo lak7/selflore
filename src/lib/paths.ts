@@ -17,6 +17,7 @@ export const paths = {
   queue: () => path.join(selfloreHome(), "queue.json"),
   signals: () => path.join(selfloreHome(), "signals.jsonl"),
   index: () => path.join(selfloreHome(), "state", "index.json"),
+  pendingOffers: () => path.join(selfloreHome(), "state", "_offers.json"),
   state: () => path.join(selfloreHome(), "state"),
   backups: () => path.join(selfloreHome(), "backups"),
   retagProposal: () => path.join(selfloreHome(), "state", "retag-proposal.json"),

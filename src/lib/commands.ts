@@ -43,7 +43,8 @@ import {
   type ResultSource,
 } from "./results.js";
 import { readSession, writeSession } from "./session.js";
-import { recordAsk } from "./signals.js";
+import { readSignals, recordAsk } from "./signals.js";
+import { computeHeat, hotAreas, renderHotAreas, type Heat } from "./heat.js";
 import fs from "node:fs";
 import { renderNotes } from "./notes.js";
 import { buildNotesData, renderNotesHtml } from "./notes-html.js";
@@ -261,6 +262,19 @@ export function showCmd(entryId: string, opts: { cwd: string; session?: string; 
   );
 }
 
+/** Heat for every entry, from everything recorded so far. */
+export function heatNow(now = new Date(), entries = listEntries()): Map<string, Heat> {
+  return computeHeat({ entries, results: readResults(), signals: readSignals(), now });
+}
+
+/** `sl heat`: where the user gets stuck, hottest first. */
+export function heatCmd(opts: { project?: string; json?: boolean; limit?: number } = {}, now = new Date()): CmdResult {
+  const entries = listEntries();
+  const areas = hotAreas(entries, heatNow(now, entries), { project: opts.project, limit: opts.limit ?? 5 });
+  if (opts.json) return ok(JSON.stringify(areas, null, 2));
+  return ok(renderHotAreas(areas, !opts.project).join("\n"));
+}
+
 export const QUIZ_SIZE = 10;
 
 /** Split QUIZ_SIZE into design/detail counts from the candidates' effective focus (per project). */
@@ -274,7 +288,7 @@ export function targetSplit(entries: Entry[], config = readConfig()): { design: 
   return { design, detail: QUIZ_SIZE - design };
 }
 
-type PoolEntry = Entry & { focus: FocusMode };
+type PoolEntry = Entry & { focus: FocusMode; heat: number | null };
 type RetestEntry = PoolEntry & { retest: { streak: number } };
 
 /** A cluster to test on its own: one project, one topic, or both. (`skill` is the older name for `topic`.) */
@@ -320,15 +334,18 @@ export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
   const entries = listEntries().filter(
     (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!topic || e.topics.includes(topic)),
   );
-  const withFocus = (e: Entry): PoolEntry => ({ ...e, focus: effectiveFocus(config, e.project).mode });
   const byId = new Map(entries.map((e) => [e.id, e]));
+  const heat = heatNow(now, entries);
+  const warmth = (e: Entry) => heat.get(e.id)?.heat ?? 0.5;
+  const withFocus = (e: Entry): PoolEntry => ({ ...e, focus: effectiveFocus(config, e.project).mode, heat: heat.get(e.id)?.heat ?? null });
 
   const waiting = queuedItems(queue).filter((q) => byId.has(q.entry_id));
   const retests = waiting
     .slice(0, QUIZ_SIZE)
     .map((q) => ({ ...withFocus(byId.get(q.entry_id)!), retest: { streak: q.streak } }));
   const untested = entries.filter((e) => !tested.has(e.id) && !queue[e.id]);
-  const fresh = [...untested].sort((a, b) => b.id.localeCompare(a.id)).slice(0, FRESH_LIMIT);
+  // Where the user gets stuck comes first; among the rest, the newest.
+  const fresh = [...untested].sort((a, b) => warmth(b) - warmth(a) || b.id.localeCompare(a.id)).slice(0, FRESH_LIMIT);
 
   return {
     now: now.toISOString(),
@@ -370,8 +387,10 @@ export interface WebQuestion {
  */
 export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuestion[] {
   const pool = quizPool(now, scope);
+  // Hot first; keep-sharp areas break ties, then the newest.
   const sharp = (e: Entry) => Number(isSharp(e, pool.config.keep_sharp));
-  const rank = (a: Entry, b: Entry) => sharp(b) - sharp(a) || b.id.localeCompare(a.id);
+  const warmth = (e: PoolEntry) => e.heat ?? 0.5;
+  const rank = (a: PoolEntry, b: PoolEntry) => warmth(b) - warmth(a) || sharp(b) - sharp(a) || b.id.localeCompare(a.id);
   const room = Math.max(0, QUIZ_SIZE - pool.retests.length);
   const design = pool.fresh.filter((e) => e.level === "design").sort(rank);
   const detail = pool.fresh.filter((e) => e.level === "detail").sort(rank);
@@ -379,7 +398,8 @@ export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuesti
   let wantDesign = Math.min(design.length, Math.round(pool.target_split.design * scale));
   const wantDetail = Math.min(detail.length, room - wantDesign);
   wantDesign = Math.min(design.length, room - wantDetail);
-  const picked: Entry[] = [...pool.retests, ...design.slice(0, wantDesign), ...detail.slice(0, wantDetail)];
+  // The split decides which entries are in; heat decides the order they are asked in.
+  const picked: Entry[] = [...pool.retests, ...[...design.slice(0, wantDesign), ...detail.slice(0, wantDetail)].sort(rank)];
   const retestIds = new Set(pool.retests.map((e) => e.id));
   return picked.map((e) => {
     const { prose, snippet } = splitBody(e.body);
@@ -455,10 +475,12 @@ export function finishTest(now = new Date()): CmdResult {
   return ok(`test finished at ${now.toISOString()}; to revisit: ${backlog}`);
 }
 
-export function statsCmd(project?: string): CmdResult {
+export function statsCmd(project?: string, now = new Date()): CmdResult {
+  const all = listEntries();
   return ok(
     renderStats({
-      entries: listEntries(),
+      hot: renderHotAreas(hotAreas(all, heatNow(now, all), { project, limit: 3 }), !project),
+      entries: all,
       results: readResults(),
       queue: readQueue(),
       rating: readConfig().rating,
