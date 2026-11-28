@@ -7,9 +7,10 @@ export interface SessionState {
   scanned_offset: number; // transcript byte offset up to which work has been handed to capture
   pending: string | null; // quiet mode: trigger summary waiting to be hinted on the next prompt
   capturing_since: string | null; // background mode: lock while a capture worker runs (ISO time)
+  offered: boolean; // selflore has made its one offer in this session
 }
 
-const EMPTY: SessionState = { entries: [], scanned_offset: 0, pending: null, capturing_since: null };
+const EMPTY: SessionState = { entries: [], scanned_offset: 0, pending: null, capturing_since: null, offered: false };
 
 function file(sessionId: string): string {
   return path.join(paths.state(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);

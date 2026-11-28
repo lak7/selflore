@@ -4,6 +4,7 @@ export interface HookInput {
   cwd?: string;
   hook_event_name?: string;
   stop_hook_active?: boolean;
+  prompt?: string; // UserPromptSubmit
   source?: string;
 }
 

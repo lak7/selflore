@@ -4,6 +4,8 @@ import { isCapturing, readSession, takeAnnounce, updateSession } from "./session
 import { anyTrigger, describeTriggers, detectTriggers, MIN_LINES, readTranscriptFrom, type WriteInfo } from "./transcript.js";
 import { listEntries } from "./entries.js";
 import { sessionStartContext } from "./nudge.js";
+import { slCommand } from "./install.js";
+import { surface } from "./surface.js";
 import type { HookInput } from "../hooks/io.js";
 
 export type StopOutcome = "none" | "off" | "locked" | "spawned" | "spawn-failed" | "pending";
@@ -55,17 +57,36 @@ export function handleStop(input: HookInput, deps: StopDeps = {}): StopOutcome {
   return "spawned";
 }
 
-/** UserPromptSubmit (quiet mode): one context line asking Claude to log at a natural pause. */
-export function handlePromptSubmit(input: HookInput): string {
+/**
+ * UserPromptSubmit. Two independent jobs, both silent when there is nothing to say:
+ * - a question the user's notes may answer → the candidate notes (and, on a re-ask, one offer);
+ * - quiet capture mode → one line asking Claude to log at a natural pause.
+ */
+export function handlePromptSubmit(input: HookInput, now = new Date()): string {
   if (!input.session_id || !configExists()) return "";
-  if (readConfig().capture !== "quiet") return "";
+  const config = readConfig();
   const session = readSession(input.session_id);
-  if (!session.pending) return "";
-  updateSession(input.session_id, { pending: null });
-  return (
-    `selflore: recent work had ${session.pending}. At a natural pause in this task (not mid-step, and never instead of answering the user), ` +
-    `use the selflore skill to log any lore-worthy moments (session_id=${input.session_id}). Don't mention this unless you log something.`
-  );
+  const lines: string[] = [];
+
+  const found = surface({
+    prompt: input.prompt,
+    cwd: input.cwd ?? process.cwd(),
+    session: input.session_id,
+    sl: slCommand(),
+    now,
+    mayOffer: config.offers && !session.offered,
+  });
+  if (found.text) lines.push(found.text);
+  if (found.offered) updateSession(input.session_id, { offered: true });
+
+  if (config.capture === "quiet" && session.pending) {
+    updateSession(input.session_id, { pending: null });
+    lines.push(
+      `selflore: recent work had ${session.pending}. At a natural pause in this task (not mid-step, and never instead of answering the user), ` +
+        `use the selflore skill to log any lore-worthy moments (session_id=${input.session_id}). Don't mention this unless you log something.`,
+    );
+  }
+  return lines.join("\n");
 }
 
 export function handleSessionStart(input: HookInput, now = new Date()): string {

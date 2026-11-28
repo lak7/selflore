@@ -22,7 +22,8 @@ const USAGE = `usage: sl <command>
   entry list [--session <id>]
   recall "<question>" [--project <name> | --all] [--limit n] [--json]
                                           the notes that best answer a question (this project unless told otherwise)
-  show <id>                               one note in full, and whether its files changed since it was captured
+  show <id> [--session <id>]              one note in full, and whether its files changed since it was captured;
+                                          with a session id, records that the note was used to answer the user
   quiz-input [--project <name>] [--topic <name>]
                                           JSON of what was missed last time + untested entries; with a scope, that cluster only
   record --entry <id> --grade got|partial|missed --type <question-type>
@@ -63,7 +64,7 @@ async function main(argv: string[]): Promise<CmdResult> {
     }
     case "show":
       if (!sub) break;
-      return showCmd(sub, { cwd: process.cwd() });
+      return showCmd(sub, { cwd: process.cwd(), session: flag(args, "session") });
     case "quiz-input":
       return quizInput(new Date(), { project: flag(args, "project"), topic: flag(args, "topic") ?? flag(args, "skill") });
     case "record": {

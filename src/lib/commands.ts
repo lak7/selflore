@@ -43,6 +43,7 @@ import {
   type ResultSource,
 } from "./results.js";
 import { readSession, writeSession } from "./session.js";
+import { recordAsk } from "./signals.js";
 import fs from "node:fs";
 import { renderNotes } from "./notes.js";
 import { buildNotesData, renderNotesHtml } from "./notes-html.js";
@@ -231,10 +232,14 @@ export function recallCmd(query: string, opts: RecallOpts): CmdResult {
   );
 }
 
-/** `sl show <id>`: one note in full, and whether the files it describes have changed since. */
-export function showCmd(entryId: string, opts: { cwd: string }): CmdResult {
+/**
+ * `sl show <id>`: one note in full, and whether the files it describes have changed since.
+ * With a session id, it also records that this note was used to answer the user (an "ask").
+ */
+export function showCmd(entryId: string, opts: { cwd: string; session?: string; now?: Date }): CmdResult {
   const e = readEntry(entryId);
   if (!e) return fail(`no entry ${entryId}`);
+  if (opts.session) recordAsk(e.id, opts.session, e.project, opts.now);
   const info = projectInfo(opts.cwd);
   const fresh = freshness(e, info.project === e.project ? info.root : null);
   const verdict = {

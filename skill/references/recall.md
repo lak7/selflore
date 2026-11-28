@@ -4,7 +4,7 @@ The user asked how or why something in their code works, and selflore has notes 
 
 ## 1. Find the notes
 
-If the session context already listed candidates (`selflore: notes that may answer this`), start from those ids. Otherwise:
+If the session context already listed candidates (a block starting `selflore: the user's own notes may answer this question`), start from those ids. Otherwise:
 
 ```bash
 {{SL}} recall "<the user's question, in their words>"     # this project; add --all for every project
@@ -15,8 +15,10 @@ Each line is a score (0–1), a date, an id and the note's question. Below about
 ## 2. Read the ones that fit
 
 ```bash
-{{SL}} show <id>
+{{SL}} show <id> --session <session_id>
 ```
+
+`<session_id>` is in the session context (`selflore session_id=…`). Passing it records that this note answered the user, which is how selflore learns what they keep asking about. Only pass it for a note you actually use in your answer; to peek at one, leave it off.
 
 This prints the note and a `code:` line:
 
@@ -39,4 +41,4 @@ Read at most the two or three notes that fit best.
 
 ## 4. Don't follow up with a quiz
 
-Answer and stop. Offer a check only when the session context explicitly tells you to (a `selflore: offer` line).
+Answer and stop. Offer a check only when the session context has a `selflore: offer` line for this prompt, and then exactly as that line says: one sentence at the end, once. If the user says no or doesn't reply to it, never bring it up again.
