@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildNotesData, renderNotesHtml } from "../src/lib/notes-html.js";
 import { addEntry, buildWebQuiz, quizInput, recordCmd, statsCmd, suppressCmd } from "../src/lib/commands.js";
 import { readConfig, writeConfig } from "../src/lib/config.js";
 import { readQueue } from "../src/lib/queue.js";
@@ -100,5 +104,35 @@ describe("web test", () => {
     const quiz = JSON.parse(quizInput(now).out);
     expect(Object.keys(quiz)).toEqual(["now", "config", "target_questions", "target_split", "retests_total", "fresh_total", "retests", "fresh"]);
     expect(quiz.fresh[0].focus).toBe("mixed");
+  });
+});
+
+describe("3D graph bundle", () => {
+  useTempHomes();
+
+  it("serves the bundle without a token, from a fixed list of files, and only to our own host", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "selflore-vendor-"));
+    fs.writeFileSync(path.join(dir, "graph3d.js"), "window.selfloreGraph3d=function(){};");
+    fs.writeFileSync(path.join(dir, "secret.js"), "nope");
+    const get = (url: string, over: Partial<Req> = {}) => handle(req({ url, token: "", ...over }), { ...opts, vendor: dir });
+
+    const ok = get("/vendor/graph3d.js");
+    expect(ok).toMatchObject({ status: 200, type: "text/javascript; charset=utf-8" });
+    expect(ok.body).toContain("selfloreGraph3d");
+    expect(get("/vendor/secret.js").status).toBe(404);
+    expect(get("/vendor/../config.json").status).toBe(404);
+    expect(get("/vendor/graph3d.js", { host: "evil.example:4321" }).status).toBe(403);
+    expect(handle(req({ url: "/vendor/graph3d.js", token: "" }), { ...opts, vendor: path.join(dir, "missing") }).status).toBe(404);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the page offers 3D only when it is served, and always keeps the flat view", () => {
+    add("alpha");
+    const served = renderNotesHtml({ ...buildNotesData(now), server: true });
+    expect(served).toContain('id="dimseg"');
+    expect(served).toContain('data-dim="2d"');
+    expect(served).toContain("/vendor/graph3d.js");
+    expect(served).toContain("var can3d = !!DATA.server");
+    expect(served).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)[a-z0-9.-]+\//i); // nothing is loaded from the internet
   });
 });

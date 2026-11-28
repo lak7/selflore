@@ -3,12 +3,12 @@ import { focusArgs, focusCmd, notesCmd } from "./lib/commands.js";
 import { removeFiles } from "./lib/install.js";
 import { selfloreHome } from "./lib/paths.js";
 
-const USAGE = `selflore — own what your agent builds
+const USAGE = `selflore — your agent wrote it, selflore remembers why
 
 usage:
   npx selflore init              install skill + hooks, run onboarding (re-run to change answers)
   npx selflore init --yes        non-interactive; keep existing config or use defaults
-  npx selflore notes             open your notes in the browser and take the test there (--all, --project <name>, --text)
+  npx selflore notes             open your notes in the browser: list, 3D heat map, stats (--all, --project <name>, --text)
   npx selflore focus [mode]      show or set what gets captured: details | design | mixed
                                  --balance design|balanced|details (mixed), --project (this repo only), --reset
   npx selflore retag             propose real topics for entries still tagged "architecture"/"debugging" (changes nothing)
@@ -16,7 +16,8 @@ usage:
   npx selflore remove            remove skill + hooks, keep your data
   npx selflore remove --purge    remove everything, including ${selfloreHome()}
 
-inside Claude Code:  /selflore test   /selflore log   /selflore notes   /selflore stats   /selflore focus`;
+inside Claude Code:  ask how or why something in your code works, or
+                     /selflore recall <question>   /selflore test [anything]   /selflore notes   /selflore stats   /selflore log   /selflore focus`;
 
 async function main(): Promise<void> {
   const [cmd, ...args] = process.argv.slice(2);

@@ -1,8 +1,10 @@
 # selflore
 
-**Own what your agent builds.**
+**Your agent wrote it. selflore remembers why.**
 
-selflore is a Claude Code skill. It captures the moments where Claude did real work *for* you (a bug root-caused, a tradeoff made, a 40-line module you never read), then tests you on them once a week. Misses come back at +7 and +21 days until they stick. Getting it wrong is the feature.
+selflore is a Claude Code skill. While you work, it keeps dated notes on what Claude built for you and why: the bug that was root-caused, the tradeoff that was made, the thing you asked to have explained. Later, when you ask "why does this retry twice?", Claude answers from your own notes, with the date, checked against today's code.
+
+Nothing is ever due. There is no weekly test unless you ask for one. selflore reads what you understand from what you do: asking about the same thing again, or the same code breaking on you again, marks it as a place you get stuck. You test yourself only on what you pick.
 
 ## Install
 
@@ -17,25 +19,47 @@ A few questions:
 - **focus**: details, design or mixed, plus a balance if you pick mixed;
 - **how capture happens**: background, quiet or off;
 - the model for background capture;
-- whether you want a nudge when a test is overdue.
+- whether you also want a weekly test (default: no);
+- whether selflore may offer a 2-minute check (default: yes).
 
- Re-run `init` at any time to change your answers. Your data is kept. Restart any open Claude Code sessions afterwards.
+Re-run `init` at any time to change your answers. Your data is kept. Restart any open Claude Code sessions afterwards.
 
 ## Use
 
-Work normally. selflore never interrupts you:
-- **background** (default): after turns with real code work, a separate headless Claude reads the new part of the session and writes entries. Your next session starts with a one-line "captured N entries" mention.
-- **quiet**: Claude gets a one-line hint with your next message and logs at a natural pause.
-- **off**: only `/selflore log`.
+Work normally. selflore never interrupts a task.
 
-There's no cap. Near-duplicates are merged into the existing entry. Entries untested for 3 weeks drop out of the weekly quiz but stay in notes, marked stale. A cluster test (below) brings them back.
+**It captures.** After turns with real work, a separate headless Claude reads the new part of the session and writes notes. What counts:
+- something you asked to have explained (the strongest signal: you just said what you didn't know);
+- a bug root-caused and fixed (a test failed, was fixed, passed);
+- a new dependency;
+- a large piece of code with a real decision in it.
+
+Each note has 1–3 topics (`stripe`, `idempotency`), the files it is about, a question, and a short body that leads with the why. Near-duplicates are merged. Capture modes: **background** (default), **quiet** (Claude logs at a natural pause, no extra call) or **off** (only `/selflore log`).
+
+**It answers.** Ask how or why something in your code works. If your notes cover it, Claude answers from them: "From your notes, Oct 12: you moved dedupe to a table because retries were causing double refunds." If the files changed since the note was written, Claude reads them and tells you what is different. If nothing matches, selflore says nothing.
+
+**It notices.** Two things mark an area as a place you get stuck:
+- you ask about something a note already answered, a week or more later;
+- a test fails, gets fixed and passes again in the same file or folder, in three different sessions within 60 days.
+
+When that happens, selflore says so once ("Third time `src/auth/token.ts` has bitten you. Want the 2-minute version?"). At most one offer per session, never twice about the same thing in a month, and you can turn offers off.
+
+**It tests you when you ask.** `/selflore test auth flow in nebula`, or a project, or a topic. Three to five questions, graded straight away, each miss explained. A question you miss comes back first the next time you test that area. A bare `/selflore test` suggests the areas where you get stuck and lets you pick.
+
+| Command | What it does |
+|---|---|
+| ask in plain words, or `/selflore recall <question>` | Answers from your notes, with the date, checked against the current code. |
+| `/selflore test [anything]` | A short test on a project (`nebula/v0`), a topic (`react`) or anything in your own words. Say `unfair` to drop a question for good. |
+| `/selflore notes` | Opens your notes in the browser: **List**, **Graph** and **Stats**. In the terminal: `npx selflore notes` (`--all`, `--project <name>`, or `--text`). |
+| `/selflore stats` | Where you get stuck and why, then the results of the tests you chose to take. |
+| `/selflore log` | Write a note by hand. Also covers work done outside Claude Code. |
+| `/selflore focus` | What gets captured: `details`, `design` or `mixed`, globally or per project. |
+
+**The graph.** A 3D heat map of your notes: you → projects (or topics) → notes. Red is where you get stuck, blue is where things are settled, grey is no signal yet. Drag to rotate, pinch or ⌘ + scroll to zoom, click a node to see why it is the colour it is. **Flat** switches to a 2D view that is easier to read; **Labels off** gives you a picture with no project text in it. The 3D renderer ships with selflore; the page loads nothing from the internet.
+
+**Testing from the browser.** **Test me** runs a self-graded test: write your answer, reveal the note, grade yourself. Filter to a project or topic, or search, and the button tests just that. Every grade is saved the moment you click.
 
 **Focus** sets what gets captured:
-- `details`: language and library specifics;
-- `design`: architecture and tradeoffs;
-- `mixed`: both, with a balance you choose.
-
-It's set globally and can be overridden per project; the project setting wins:
 
 ```bash
 selflore focus design                     # global
@@ -44,19 +68,7 @@ selflore focus mixed --balance design     # mostly design
 selflore focus --reset --project          # back to the global setting
 ```
 
-| Command | What it does |
-|---|---|
-| `/selflore test` | Weekly quiz, about 10 questions and about 20 minutes. Add a project or skill (`/selflore test nebula/v0`, `/selflore test react`) for a short cluster test on just that; it includes stale entries and doesn't count as the weekly test. Each answer is graded immediately as got it, partial or missed, with an explanation. Say `unfair` to drop a question for good. |
-| `/selflore log` | Log the current thing manually. Also covers work done outside Claude Code. |
-| `/selflore notes` | Opens a page in your browser with everything captured this week, grouped by day, with answers hidden until you click. You can browse weeks and filter. Three views: **List**, **Graph** and **Stats**. In the terminal, run `npx selflore notes` (`--all`, `--project <name>`, or `--text` for plain text). |
-| `/selflore focus` | Same as `selflore focus` above, from inside Claude Code. |
-| `/selflore stats` | Weekly table: entries, questions, pass rate overall and by skill, retest backlog, and self-rating vs. observed pass rate. |
-
-**Testing from the browser.** The notes page has a **Take test** button. It picks the same questions as `/selflore test` (due retests first, then fresh entries). For each one you write your answer, reveal the answer key and grade yourself: got it, partial or missed. Each grade is saved the moment you click, so you can stop at any point: answered questions count, and unanswered ones come back next time. **Skip** records nothing. **Unfair question** drops the entry for good. No model is called here, so the grading is up to you; `/selflore stats` shows how many answers were self-graded.
-
-**The graph.** The Graph view draws you → hubs → entries, with related entries (same files, or similar questions) joined by dashed lines. Group the hubs by project, skill or kind. Each dot shows how well you know that entry: got it, partial, missed, untested or stale, by colour and shape, so the picture is a map of your gaps. Search and filters prune it live. Click a dot for the entry, or a hub for its counts and **Test this cluster**. The same cluster test is offered in the List view whenever a project or skill filter is on.
-
-**Stats in the page.** The Stats view shows pass rates by level, skill, project and week for the entries in view.
+**Upgrading from 0.1.** Run `npx selflore init`. Your notes are kept. Notes from before topics existed are tagged `architecture` or `debugging`; `npx selflore retag` proposes real topics for them (it changes nothing), and `npx selflore retag --apply` writes them after backing the notes up. The weekly test is switched off unless you had actually been taking it.
 
 ## Remove
 
@@ -67,31 +79,34 @@ npx selflore remove --purge   # remove everything
 
 ## How it works
 
-- **Skill** at `~/.claude/skills/selflore/`. Claude writes entries, builds quizzes and grades answers.
+- **Skill** at `~/.claude/skills/selflore/`. Claude answers from notes, writes entries, builds and grades tests.
 - **Hooks** are merged into `~/.claude/settings.json`; existing hooks are never touched, and a backup is written to `settings.json.selflore-bak`.
-  - `SessionStart` gives Claude the session id and capture mode, mentions background captures, and (if enabled) reminds you when a test is overdue.
-  - `Stop` never blocks. It looks only at work since the last capture: real code changes (not docs, reports or one-off scripts), new dependencies, and fail → fix → pass loops. It then starts a background capture or, in quiet mode, leaves a hint.
-  - `UserPromptSubmit` delivers that hint in quiet mode.
+  - `SessionStart` gives Claude the session id and capture mode, and mentions background captures.
+  - `Stop` never blocks. It looks at the work since the last capture, starts a background capture when there is something worth keeping, and logs fail → fix → pass loops and trouble-free edits.
+  - `UserPromptSubmit` checks whether your prompt is a question your notes may answer, and hands Claude up to three candidates. No model call, no network; it adds nothing when there is no match.
+- **Heat** is one number per note, from settled to stuck, or none when there is no signal. Re-asks, loops and missed answers heat a note; passed answers and trouble-free edits cool it; everything fades with a 30-day half-life.
 - **Notes server:** `selflore notes` starts a small local server (127.0.0.1 only, with a random token in the URL) so the in-page test can save answers. It stops by itself after 30 minutes with no use.
-- **Data** lives globally in `~/.selflore/`, because learning spans projects:
+- **Data** lives globally in `~/.selflore/`, because understanding spans projects:
 
 ```
 ~/.selflore/
-  config.json        rating, keep_sharp, capture_intensity, focus, projects, capture, capture_model, nudge, last_test_at
+  config.json        rating, keep_sharp, capture_intensity, focus, projects, capture, capture_model, cadence, offers
   entries/           YYYY-MM-DD-slug.md   (frontmatter + ≤120 words + an optional code snippet)
+  signals.jsonl      asks, loops, trouble-free edits and offers: what heat is read from
   results.jsonl      one line per graded answer
-  queue.json         retest due dates
-  state/             per-session capture progress, background-capture log
+  queue.json         questions to ask first next time
+  backups/           copies of entries/ made by `retag --apply`
+  state/             per-session capture progress, recall index, background-capture log
   app/               the runtime the hooks call
 ```
 
-Each entry stores the `testable` question written at capture time, while context is fresh. It also stores a code snippet and the commit SHA, so quiz questions still work after the code moves on.
+Each note stores its question, a code snippet, the commit and a fingerprint of its files, so selflore can tell whether the code has moved on.
 
 ## Develop
 
 ```bash
 npm install
-npm run build
+npm run build        # tsc, then bundles the 3D graph into dist/vendor
 npm test
 SELFLORE_HOME=/tmp/sl CLAUDE_HOME=/tmp/cl node dist/cli.js init --yes   # sandboxed install
 ```

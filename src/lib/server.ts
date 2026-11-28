@@ -1,5 +1,8 @@
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { buildWebQuiz, finishTest, recordCmd, suppressCmd } from "./commands.js";
 import { buildNotesData, renderNotesHtml } from "./notes-html.js";
 
@@ -18,6 +21,14 @@ export interface Res {
 }
 
 const json = (status: number, data: unknown): Res => ({ status, type: "application/json", body: JSON.stringify(data) });
+
+/** Bundled browser code shipped next to the runtime (dist/vendor, copied to ~/.selflore/app/vendor). */
+export function vendorDir(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "vendor");
+}
+
+// The only files served besides the page: no path from the request ever reaches the filesystem.
+const VENDOR_FILES: Record<string, string> = { "/vendor/graph3d.js": "graph3d.js" };
 
 function sameToken(a: string, b: string): boolean {
   const x = Buffer.from(a);
@@ -38,13 +49,21 @@ function parseBody(body: string): Record<string, unknown> {
  * The notes server's routes, without sockets. Only 127.0.0.1/localhost on our own port is served
  * (blocks DNS rebinding), and every /api call needs the per-run token from the opened URL.
  */
-export function handle(req: Req, opts: { port: number; token: string; now?: Date }): Res {
+export function handle(req: Req, opts: { port: number; token: string; now?: Date; vendor?: string }): Res {
   const now = opts.now ?? new Date();
   if (req.host !== `127.0.0.1:${opts.port}` && req.host !== `localhost:${opts.port}`) return json(403, { error: "bad host" });
   const [path, search = ""] = req.url.split("?");
 
   if (req.method === "GET" && path === "/")
     return { status: 200, type: "text/html; charset=utf-8", body: renderNotesHtml({ ...buildNotesData(now), server: true }) };
+  // The 3D graph bundle: a static file with nothing private in it, so it needs no token (a <script> tag can't send one).
+  if (req.method === "GET" && VENDOR_FILES[path]) {
+    try {
+      return { status: 200, type: "text/javascript; charset=utf-8", body: fs.readFileSync(`${opts.vendor ?? vendorDir()}/${VENDOR_FILES[path]}`, "utf8") };
+    } catch {
+      return json(404, { error: "not found" });
+    }
+  }
   if (!path.startsWith("/api/")) return json(404, { error: "not found" });
   if (!sameToken(req.token, opts.token)) return json(403, { error: "bad token" });
 

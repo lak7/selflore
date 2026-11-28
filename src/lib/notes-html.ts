@@ -661,32 +661,84 @@ const JS = String.raw`
     el.appendChild(h("p", { class: "statnote", text: "Pass rate is the share of answers graded Got it, for the entries in view. You rated yourself " + DATA.rating + "/10 (≈" + DATA.rating * 10 + "%); observed " + observed + "%." }));
   }
 
-  // ---- Graph view ----
+  // ---- Graph view: a 3D heat map by default, with the flat one a click away ----
   var heatbar = document.getElementById("heatbar");
   if (heatbar) heatbar.style.background = selfloreHeat.gradient();
-  var graph = null;
+  var graph = null, graph3d = null;
+  // 3D needs the bundle the notes server ships and a browser with WebGL. Without either, the page is flat.
+  var can3d = !!DATA.server && (function () {
+    try { var c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; }
+  })();
+  var bundle = "none"; // none | loading | ready | failed
+  function pref(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } }
+  function setPref(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+  state.dim = can3d && pref("selflore-graph-dim", "3d") !== "2d" ? "3d" : "2d";
+  state.labels = pref("selflore-graph-labels", "on") !== "off";
+  function graphOpts() {
+    return {
+      h: h, card: card, now: NOW, links: DATA.links || [],
+      wrap: document.getElementById("gwrap"), canvas: document.getElementById("gcanvas"),
+      panel: document.getElementById("gpanel"), empty: document.getElementById("gempty"),
+      canTest: !!DATA.server, clusterCount: clusterCount,
+      onTest: function (scope) { startTest(scope); },
+      onFilter: function (key, value) { state[key] = value === "(none)" ? null : value; state.view = "list"; render(); window.scrollTo(0, 0); },
+    };
+  }
+  function activeGraph() { return state.dim === "3d" && graph3d ? graph3d : graph; }
+  function loadBundle() {
+    bundle = "loading";
+    var s = document.createElement("script");
+    s.src = "/vendor/graph3d.js";
+    s.onload = function () { bundle = window.selfloreGraph3d ? "ready" : "failed"; if (bundle === "failed") state.dim = "2d"; render(); };
+    s.onerror = function () { bundle = "failed"; state.dim = "2d"; render(); };
+    document.head.appendChild(s);
+  }
   function renderGraph(shown) {
-    if (!graph) {
-      graph = selfloreGraph({
-        h: h, card: card, now: NOW, links: DATA.links || [],
-        wrap: document.getElementById("gwrap"), canvas: document.getElementById("gcanvas"),
-        panel: document.getElementById("gpanel"), empty: document.getElementById("gempty"),
-        zoomIn: document.getElementById("gzoomin"), zoomOut: document.getElementById("gzoomout"), zoomFit: document.getElementById("gzoomfit"),
-        canTest: !!DATA.server, clusterCount: clusterCount,
-        onTest: function (scope) { startTest(scope); },
-        onFilter: function (key, value) { state[key] = value === "(none)" ? null : value; state.view = "list"; render(); window.scrollTo(0, 0); },
-      });
-    }
     var live = shown.filter(function (e) { return e.status !== "suppressed"; });
+    var wrapEl = document.getElementById("gwrap"), canvasEl = document.getElementById("gcanvas"), holder = document.getElementById("g3d");
     var hint = document.getElementById("ghint"); hint.textContent = "";
+    if (state.dim === "3d" && bundle === "none") loadBundle();
+    var three = state.dim === "3d" && bundle === "ready";
+    if (state.dim === "3d" && bundle === "loading") hint.appendChild(h("span", { text: "Loading the 3D view…" }));
     if (!state.all && live.length < 8 && DATA.entries.length > live.length) {
-      hint.appendChild(h("span", { text: live.length + (live.length === 1 ? " entry" : " entries") + " in this week." }));
+      hint.appendChild(h("span", { text: live.length + (live.length === 1 ? " note" : " notes") + " in this week." }));
       hint.appendChild(h("button", { class: "chip", text: "Show all time", onclick: function () { state.all = true; render(); } }));
     }
     Array.prototype.forEach.call(document.querySelectorAll("#groupseg button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.group)); });
+    Array.prototype.forEach.call(document.querySelectorAll("#dimseg button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-dim") === state.dim)); });
+    document.getElementById("dimseg").hidden = !can3d || bundle === "failed";
+    var lb = document.getElementById("glabels");
+    lb.hidden = !three; lb.setAttribute("aria-pressed", String(state.labels)); lb.textContent = state.labels ? "Labels on" : "Labels off";
+    wrapEl.classList.toggle("three", three);
+    holder.hidden = !three; canvasEl.hidden = three;
+
+    if (three) {
+      if (!graph3d) {
+        var o = graphOpts(); o.wrap = holder;
+        try { graph3d = window.selfloreGraph3d(o); graph3d.setLabels(state.labels); }
+        catch (e) { bundle = "failed"; state.dim = "2d"; render(); return; }
+      }
+      if (graph && graph.hasPanel() ) graph.closePanel();
+      graph3d.resize();
+      graph3d.setData(live, state.group);
+      return;
+    }
+    if (graph3d) { if (graph3d.hasPanel()) graph3d.closePanel(); graph3d.pause(); }
+    if (!graph) graph = selfloreGraph(graphOpts());
     graph.resize();
     graph.setData(live, state.group);
   }
+  document.getElementById("gzoomin").onclick = function () { var g = activeGraph(); if (g) g.zoom(1.3); };
+  document.getElementById("gzoomout").onclick = function () { var g = activeGraph(); if (g) g.zoom(1 / 1.3); };
+  document.getElementById("gzoomfit").onclick = function () { var g = activeGraph(); if (g) g.fit(); };
+  Array.prototype.forEach.call(document.querySelectorAll("#dimseg button"), function (b) {
+    b.onclick = function () { state.dim = b.getAttribute("data-dim"); setPref("selflore-graph-dim", state.dim); render(); };
+  });
+  document.getElementById("glabels").onclick = function () {
+    state.labels = !state.labels; setPref("selflore-graph-labels", state.labels ? "on" : "off");
+    if (graph3d) graph3d.setLabels(state.labels);
+    render();
+  };
 
   function render() {
     var scope = DATA.entries.filter(inScope);
@@ -694,6 +746,7 @@ const JS = String.raw`
     renderNav(); renderTiles(scope); renderChips(scope);
     VIEWS.forEach(function (v) { document.getElementById(v === "list" ? "list" : v + "view").hidden = state.view !== v; });
     Array.prototype.forEach.call(document.querySelectorAll("#viewseg button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === state.view)); });
+    if (state.view !== "graph" && graph3d) graph3d.pause(); // no rendering while it is out of sight
     if (state.view === "graph") renderGraph(shown);
     else if (state.view === "stats") renderStats(shown);
     else renderList(scope);
@@ -918,7 +971,7 @@ const JS = String.raw`
       return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (ev.key === "Escape" && graph && graph.hasPanel()) graph.closePanel();
+    if (ev.key === "Escape" && activeGraph() && activeGraph().hasPanel()) activeGraph().closePanel();
     else if (ev.key === "/") { ev.preventDefault(); search.focus(); }
     else if (ev.key === "g") { state.view = state.view === "graph" ? "list" : "graph"; render(); }
     else if (ev.key === "a") {
@@ -991,6 +1044,11 @@ export function renderNotesHtml(data: NotesData): string {
         <button data-group="skill" aria-pressed="false">Topic</button>
         <button data-group="kind" aria-pressed="false">Kind</button>
       </div>
+      <div class="seg" id="dimseg" role="group" aria-label="Graph view" hidden>
+        <button data-dim="3d" aria-pressed="true" title="Drag to rotate, pinch or ⌘ + scroll to zoom, click a node to open it">3D</button>
+        <button data-dim="2d" aria-pressed="false" title="The flat view: easier for reading labels and picking out one note">Flat</button>
+      </div>
+      <button class="chip" id="glabels" aria-pressed="true" hidden title="Hide the names to get a picture with no project text in it">Labels on</button>
       <div class="legend" aria-label="Dot colours: a heat map of where you get stuck">
         <span>Settled</span><span class="heatbar" id="heatbar" aria-hidden="true"></span><span>Stuck</span>
         <span><i class="hollow small" style="--c: var(--faint)"></i>No signal yet</span>
@@ -998,6 +1056,7 @@ export function renderNotesHtml(data: NotesData): string {
     </div>
     <div class="gwrap" id="gwrap">
       <canvas id="gcanvas" role="img" aria-label="Notes grouped into clusters and coloured as a heat map: red where you get stuck, blue where things are settled, grey where there is no signal yet. The List view has the same notes as text."></canvas>
+      <div class="g3d" id="g3d" hidden></div>
       <div class="ghint" id="ghint"></div>
       <div class="gempty" id="gempty" hidden>No entries match. Clear a filter or switch to All time.</div>
       <div class="gzoom">

@@ -30,6 +30,14 @@ export const GRAPH_CSS = String.raw`
   height: min(74vh, 780px); min-height: 440px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
 }
 .gwrap canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.gwrap canvas[hidden], .gwrap .g3d[hidden] { display: none; }
+/* The 3D view always sits on a dark backdrop: the glow needs it, in either theme. */
+.gwrap.three { background: #07090d; border-color: #1b2029; }
+.gwrap .g3d { position: absolute; inset: 0; }
+.gwrap.three .ghint { color: #9aa3b5; }
+.gwrap.three .gempty { color: #9aa3b5; }
+.gwrap.three .gzoom button { background: rgba(20, 24, 32, 0.85); color: #d5dbe7; border-color: #2a303c; }
+.g3tip { max-width: 320px; font: 12.5px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e6eaf2; background: rgba(12, 15, 21, 0.92); border: 1px solid #2a303c; border-radius: 8px; padding: 6px 9px; }
 .gwrap canvas.over { cursor: pointer; }
 .gwrap canvas.drag { cursor: grabbing; }
 .gzoom { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -64,7 +72,7 @@ export const GRAPH_CSS = String.raw`
 export const GRAPH_JS = String.raw`
 // The heat scale: one place for the colours, the bands and the group rule (same as heat.ts).
 var selfloreHeat = (function () {
-  var STOPS = [[0, [47, 123, 255]], [0.5, [160, 92, 240]], [0.75, [232, 69, 122]], [1, [255, 59, 48]]];
+  var STOPS = [[0, [47, 123, 255]], [0.45, [139, 92, 246]], [0.7, [239, 68, 95]], [1, [255, 48, 36]]];
   var HOT = 0.7, WARM = 0.5;
   function rgb(h) {
     h = Math.max(0, Math.min(1, h));
@@ -527,9 +535,6 @@ function selfloreGraph(opts) {
     draw();
   }
 
-  opts.zoomIn.onclick = function () { touched = true; zoomBy(1.3, width / 2, height / 2); };
-  opts.zoomOut.onclick = function () { touched = true; zoomBy(1 / 1.3, width / 2, height / 2); };
-  opts.zoomFit.onclick = fit;
   if (window.ResizeObserver) new ResizeObserver(resize).observe(wrap); else window.addEventListener("resize", resize);
   if (window.matchMedia) {
     var mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -538,6 +543,9 @@ function selfloreGraph(opts) {
   }
   readColors();
 
-  return { setData: setData, resize: resize, closePanel: closePanel, hasPanel: function () { return !panel.hidden; } };
+  return {
+    setData: setData, resize: resize, closePanel: closePanel, hasPanel: function () { return !panel.hidden; },
+    zoom: function (factor) { touched = true; zoomBy(factor, width / 2, height / 2); }, fit: fit,
+  };
 }
 `;
