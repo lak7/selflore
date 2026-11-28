@@ -25,8 +25,9 @@ const USAGE = `usage: sl <command>
                                           the notes that best answer a question (this project unless told otherwise)
   show <id> [--session <id>]              one note in full, and whether its files changed since it was captured;
                                           with a session id, records that the note was used to answer the user
-  quiz-input [--project <name>] [--topic <name>]
-                                          JSON of what was missed last time + untested entries; with a scope, that cluster only
+  quiz-input [--project <name>] [--topic <name>] [--query "<anything>"]
+                                          JSON of what was missed last time + untested entries; with a scope, that cluster only;
+                                          with --query, the notes that best match those words (at most 5 questions)
   record --entry <id> --grade got|partial|missed --type <question-type>
   suppress <id>                           flag an entry as unfair; never test it again
   finish-test
@@ -68,7 +69,7 @@ async function main(argv: string[]): Promise<CmdResult> {
       if (!sub) break;
       return showCmd(sub, { cwd: process.cwd(), session: flag(args, "session") });
     case "quiz-input":
-      return quizInput(new Date(), { project: flag(args, "project"), topic: flag(args, "topic") ?? flag(args, "skill") });
+      return quizInput(new Date(), { project: flag(args, "project"), topic: flag(args, "topic") ?? flag(args, "skill"), query: flag(args, "query") });
     case "record": {
       const entry = flag(args, "entry");
       const grade = flag(args, "grade");

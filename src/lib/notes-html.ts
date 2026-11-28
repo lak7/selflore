@@ -366,11 +366,11 @@ const JS = String.raw`
     if (skip !== "skill" && state.skill && topicsOf(e).indexOf(state.skill) < 0) return false;
     if (skip !== "kind" && state.kind && e.kind !== state.kind) return false;
     if (skip !== "status" && state.status && e.status !== state.status) return false;
-    if (state.q) {
-      var hay = (e.testable + " " + e.paths.join(" ") + " " + e.project + " " + topicsOf(e).join(" ")).toLowerCase();
-      if (hay.indexOf(state.q.toLowerCase()) < 0) return false;
-    }
+    if (state.q && !hasText(e, state.q)) return false;
     return true;
+  }
+  function hasText(e, q) {
+    return (e.testable + " " + e.paths.join(" ") + " " + e.project + " " + topicsOf(e).join(" ")).toLowerCase().indexOf(q.toLowerCase()) >= 0;
   }
 
   function statusText(e) { return STATUS_LABEL[e.status] || e.status; }
@@ -451,27 +451,36 @@ const JS = String.raw`
     if (cluster && DATA.server) {
       var n = clusterCount(cluster);
       el.appendChild(h("div", { class: "selrow" },
-        n ? h("button", { class: "btn primary", text: "Test this selection · " + n, onclick: function () { startTest(cluster); } }) : null,
-        h("span", { text: n ? "A short test on " + scopeText(cluster) + ": what you missed last time first, then what you haven't been asked."
+        n ? h("button", { class: "btn primary", text: (cluster.q ? "Test these · " : "Test this selection · ") + n, onclick: function () { startTest(cluster); } }) : null,
+        h("span", { text: n ? "A short test on " + scopeText(cluster) + ": what you missed last time first, then " + (cluster.q ? "the notes this search shows." : "what you haven't been asked.")
                               : "Nothing to test in " + scopeText(cluster) + " right now." })));
     }
   }
 
+  // What "Test this selection" covers: a project, a topic, a search of 3+ characters, or any mix.
   function clusterScope() {
-    if (!state.project && !state.skill) return null;
+    var q = state.q.trim();
+    if (!state.project && !state.skill && q.length < 3) return null;
     var s = {};
     if (state.project) s.project = state.project;
     if (state.skill) s.skill = state.skill;
+    if (q.length >= 3) s.q = q;
     return s;
   }
-  function scopeText(s) { return [s.project, s.skill].filter(Boolean).join(" · "); }
-  // Mirrors the server's cluster pool: untested plus anything to revisit, capped at a test's length.
-  function clusterCount(s) {
-    return Math.min(10, DATA.entries.filter(function (e) {
+  function scopeText(s) { return [s.project, s.skill, s.q ? "“" + s.q + "”" : null].filter(Boolean).join(" · "); }
+  // The notes a scope would test, hottest first. A search tests what it shows, even notes already passed.
+  function scopeEntries(s) {
+    return DATA.entries.filter(function (e) {
+      if (e.status === "suppressed") return false;
       if (s.project && e.project !== s.project) return false;
       if (s.skill && topicsOf(e).indexOf(s.skill) < 0) return false;
+      if (s.q) return hasText(e, s.q);
       return e.status === "untested" || e.status === "retest";
-    }).length);
+    }).sort(function (a, b) { return (b.heat == null ? 0.5 : b.heat) - (a.heat == null ? 0.5 : a.heat); });
+  }
+  // Mirrors the server's cluster pool: untested plus anything to revisit, capped at a test's length.
+  function clusterCount(s) {
+    return Math.min(s.q ? 5 : 10, scopeEntries(s).length);
   }
 
   function codeBlock(e) {
@@ -751,6 +760,8 @@ const JS = String.raw`
     var q = [];
     if (scope && scope.project) q.push("project=" + encodeURIComponent(scope.project));
     if (scope && scope.skill) q.push("skill=" + encodeURIComponent(scope.skill));
+    // A search sends the notes it shows, so the test is on exactly what the user is looking at.
+    if (scope && scope.q) q.push("ids=" + encodeURIComponent(scopeEntries(scope).slice(0, 12).map(function (e) { return e.id; }).join(",")));
     return "/api/quiz" + (q.length ? "?" + q.join("&") : "");
   }
 

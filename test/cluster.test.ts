@@ -115,3 +115,48 @@ describe("notes page data for the graph and stats views", () => {
     expect(html).toContain("function selfloreGraph(");
   });
 });
+
+describe("free-text tests", () => {
+  useTempHomes();
+  const note = (testable: string, topics: string[], file: string, project = "acme/api") => {
+    const md = `---\nkind: decision\nproject: ${project}\ntopics: ${JSON.stringify(topics)}\npaths: ["${file}"]\ntestable: ${JSON.stringify(testable)}\n---\nBecause.\n`;
+    const r = addEntry(md, { session: "s", cwd, now });
+    expect(r.out).toMatch(/^logged/);
+    return r.out.split(" ")[1];
+  };
+
+  it("tests the notes that match what the user typed, best match first", () => {
+    const hook = note("Why must the Stripe webhook handler be idempotent?", ["stripe", "idempotency"], "src/payments/webhook.ts");
+    const retry = note("Why does the webhook client retry with jitter?", ["stripe", "retry logic"], "src/payments/retry.ts");
+    note("Why does the cache key include the deploy version?", ["redis", "caching"], "src/cache.ts");
+    note("Why does the webhook retry twice?", ["stripe", "retry logic"], "src/hooks.ts", "other/app");
+
+    const quiz = buildWebQuiz(now, { query: "stripe webhook retry logic", project: "acme/api" });
+    expect(quiz.map((q) => q.id)).toEqual([retry, hook]);
+    expect(buildWebQuiz(now, { query: "stripe webhook retry logic" })).toHaveLength(3); // every project
+    expect(buildWebQuiz(now, { query: "kubernetes ingress" })).toEqual([]);
+
+    const pool = JSON.parse(quizInput(now, { query: "why is the webhook idempotent" }).out);
+    expect(pool.target_questions).toBe(5);
+    expect(pool.fresh[0].id).toBe(hook);
+  });
+
+  it("asks what was missed first, and may ask again about something already passed", () => {
+    const hook = note("Why must the Stripe webhook handler be idempotent?", ["stripe", "idempotency"], "src/payments/webhook.ts");
+    const retry = note("Why does the webhook client retry with jitter?", ["stripe", "retry logic"], "src/payments/retry.ts");
+    recordCmd(hook, "got", "recall", now);
+    recordCmd(retry, "missed", "recall", now);
+    const quiz = buildWebQuiz(now, { query: "stripe webhook" });
+    expect(quiz.map((q) => [q.id, q.retest])).toEqual([[retry, true], [hook, false]]);
+    expect(buildWebQuiz(now, { topic: "stripe" }).map((q) => q.id)).toEqual([retry]); // a topic scope still skips what was passed
+  });
+
+  it("caps a picked test at five, and the server takes ids or a query", () => {
+    const ids = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"].map((w, i) => note(`Why does the ${w} exporter batch its writes?`, ["exporter"], `src/exp/${w}.ts`, `p/${i}`));
+    expect(buildWebQuiz(now, { query: "exporter batch writes" })).toHaveLength(5);
+    const byIds = handle(req({ url: `/api/quiz?ids=${encodeURIComponent([ids[6], ids[2]].join(","))}` }), opts);
+    expect(JSON.parse(byIds.body).questions.map((q: { id: string }) => q.id).sort()).toEqual([ids[2], ids[6]].sort());
+    const byQuery = handle(req({ url: `/api/quiz?q=${encodeURIComponent("golf exporter")}` }), opts);
+    expect(JSON.parse(byQuery.body).questions[0].id).toBe(ids[6]);
+  });
+});

@@ -11,22 +11,23 @@ Look at what came after `test`:
 | nothing (`/selflore test`) | First `{{SL}} heat --json` (see below), then `{{SL}} quiz-input` with whatever they pick |
 | a project (`test nebula/v0`; names look like `parent/dir`) | `{{SL}} quiz-input --project <name>` |
 | a topic (`test react`) | `{{SL}} quiz-input --topic <name>` |
+| anything else, in their own words (`test auth flow in nebula`, `test me on why the webhook retries`) | `{{SL}} quiz-input --query "<their words>"`, adding `--project <name>` if they named one |
 
-If a name matches neither a project nor a topic (both lists come back empty), say so in one line and stop.
+If you can't tell whether a single word is a project or a topic, try `--topic`; if both lists come back empty, try it as `--query`. If that is empty too, say in one line that there are no notes on it and stop.
 
 **No scope given.** `{{SL}} heat --json` lists the areas where the user gets stuck (a project and a topic, with why). If it lists any, offer up to three of them plus "recent work" in one short message and let the user pick; then load that scope (`--project <project> --topic <topic>`), or plain `{{SL}} quiz-input` for recent work. If it lists none, go straight to `{{SL}} quiz-input`. In weekly mode skip the choice and run the weekly test.
 
 The JSON has:
 - `config`: `rating`, `keep_sharp`, `cadence`;
 - `retests`: questions the user missed or got partly right last time. They come back first, whenever the next test in that area happens;
-- `fresh`: entries never asked, newest first (at most 30; `fresh_total` is how many there are);
+- `fresh`: entries never asked, hottest then newest first (at most 30; `fresh_total` is how many there are). With `--query` it is the notes that best match the words, best first, and may include notes already passed;
 - `target_split`: the share of `design` and `detail` questions the user's focus asks for.
 
 Each entry has `testable`, a `body` (the answer key, usually with a code snippet), `kind`, `level` (`detail` or `design`), `topics`, `paths` and `commit`.
 
 Choosing the questions:
 - If both lists are empty, say there is nothing to test there and stop.
-- Ask **3 to 5** questions: every `retests` entry first (up to 5), then `fresh` entries. Follow `target_split` roughly, and within a level prefer the `keep_sharp` areas. Never pad.
+- Ask **3 to 5** questions (`target_questions` is the most to ask): every `retests` entry first, then `fresh` entries in the order given. Follow `target_split` roughly, and within a level prefer the `keep_sharp` areas. Never pad: with `--query`, drop a note that plainly isn't about what the user asked for.
 - **Weekly mode** (`config.cadence` is `weekly` and the user gave no scope): ask about 10 instead, and run `finish-test` at the end.
 
 ## 2. Build the questions (before asking the first one)

@@ -291,19 +291,34 @@ export function targetSplit(entries: Entry[], config = readConfig()): { design: 
 type PoolEntry = Entry & { focus: FocusMode; heat: number | null };
 type RetestEntry = PoolEntry & { retest: { streak: number } };
 
-/** A cluster to test on its own: one project, one topic, or both. (`skill` is the older name for `topic`.) */
+/**
+ * What to test: one project, one topic, anything in plain words (`query`), or an explicit list of
+ * entries (`ids`, what the notes page sends for "test these"). They combine. (`skill` is the older
+ * name for `topic`.)
+ */
 export interface QuizScope {
   project?: string;
   topic?: string;
   skill?: string;
+  query?: string;
+  ids?: string[];
 }
+
+/** A test on something the user described or picked is short. */
+export const QUERY_SIZE = 5;
+const QUERY_CANDIDATES = 12;
 
 export function scopeTopic(scope?: QuizScope): string {
   return normalizeSkill(scope?.topic || scope?.skill);
 }
 
 export function isScoped(scope?: QuizScope): boolean {
-  return Boolean(scope?.project || scopeTopic(scope));
+  return Boolean(scope?.project || scopeTopic(scope) || isPicked(scope));
+}
+
+/** A free-text or hand-picked scope: the user chose these notes, so they are asked as given. */
+export function isPicked(scope?: QuizScope): boolean {
+  return Boolean(scope?.query?.trim() || scope?.ids?.length);
 }
 
 export interface QuizPool {
@@ -331,9 +346,18 @@ export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
   const tested = testedEntryIds(results);
   const queue = readQueue();
   const topic = scopeTopic(scope);
-  const entries = listEntries().filter(
-    (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!topic || e.topics.includes(topic)),
+  const ids = scope.ids?.length ? new Set(scope.ids) : null;
+  let entries = listEntries().filter(
+    (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!topic || e.topics.includes(topic)) && (!ids || ids.has(e.id)),
   );
+  // Free text: the notes that best match what the user typed, best first.
+  const picked = isPicked(scope);
+  if (scope.query?.trim()) {
+    const order = rank(scope.query, entries.map(toDoc), { limit: QUERY_CANDIDATES, min: RECALL_MIN }).map((h) => h.doc.id);
+    const found = new Map(entries.map((e) => [e.id, e]));
+    entries = order.map((id) => found.get(id)!);
+  }
+  const size = picked ? QUERY_SIZE : QUIZ_SIZE;
   const byId = new Map(entries.map((e) => [e.id, e]));
   const heat = heatNow(now, entries);
   const warmth = (e: Entry) => heat.get(e.id)?.heat ?? 0.5;
@@ -341,16 +365,17 @@ export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
 
   const waiting = queuedItems(queue).filter((q) => byId.has(q.entry_id));
   const retests = waiting
-    .slice(0, QUIZ_SIZE)
+    .slice(0, size)
     .map((q) => ({ ...withFocus(byId.get(q.entry_id)!), retest: { streak: q.streak } }));
-  const untested = entries.filter((e) => !tested.has(e.id) && !queue[e.id]);
-  // Where the user gets stuck comes first; among the rest, the newest.
-  const fresh = [...untested].sort((a, b) => warmth(b) - warmth(a) || b.id.localeCompare(a.id)).slice(0, FRESH_LIMIT);
+  // A picked scope may ask again about something already passed: the user chose it.
+  const untested = entries.filter((e) => !queue[e.id] && (picked || !tested.has(e.id)));
+  // Where the user gets stuck comes first; among the rest, the newest. A query keeps its own order: best match first.
+  const fresh = scope.query?.trim() ? untested : [...untested].sort((a, b) => warmth(b) - warmth(a) || b.id.localeCompare(a.id)).slice(0, FRESH_LIMIT);
 
   return {
     now: now.toISOString(),
     config: { rating: config.rating, keep_sharp: config.keep_sharp, cadence: config.cadence, last_test_at: config.last_test_at },
-    target_questions: QUIZ_SIZE,
+    target_questions: size,
     target_split: targetSplit([...retests, ...fresh], config),
     retests_total: waiting.length,
     fresh_total: untested.length,
@@ -387,6 +412,9 @@ export interface WebQuestion {
  */
 export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuestion[] {
   const pool = quizPool(now, scope);
+  const retestIds = new Set(pool.retests.map((e) => e.id));
+  // The user picked these notes: ask them as given, what was missed last time first.
+  if (isPicked(scope)) return [...pool.retests, ...pool.fresh].slice(0, pool.target_questions).map((e) => toQuestion(e, retestIds.has(e.id)));
   // Hot first; keep-sharp areas break ties, then the newest.
   const sharp = (e: Entry) => Number(isSharp(e, pool.config.keep_sharp));
   const warmth = (e: PoolEntry) => e.heat ?? 0.5;
@@ -400,25 +428,26 @@ export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuesti
   wantDesign = Math.min(design.length, room - wantDetail);
   // The split decides which entries are in; heat decides the order they are asked in.
   const picked: Entry[] = [...pool.retests, ...[...design.slice(0, wantDesign), ...detail.slice(0, wantDetail)].sort(rank)];
-  const retestIds = new Set(pool.retests.map((e) => e.id));
-  return picked.map((e) => {
-    const { prose, snippet } = splitBody(e.body);
-    return {
-      id: e.id,
-      project: e.project,
-      kind: e.kind,
-      level: e.level,
-      skill: e.skill,
-      topics: e.topics,
-      paths: e.paths,
-      commit: e.commit,
-      testable: e.testable,
-      prose,
-      snippet: snippet ? snippet.replace(/\s+$/, "") : null,
-      snippetLang: e.body.match(/```([\w+-]+)/)?.[1] ?? "",
-      retest: retestIds.has(e.id),
-    };
-  });
+  return picked.map((e) => toQuestion(e, retestIds.has(e.id)));
+}
+
+function toQuestion(e: Entry, retest: boolean): WebQuestion {
+  const { prose, snippet } = splitBody(e.body);
+  return {
+    id: e.id,
+    project: e.project,
+    kind: e.kind,
+    level: e.level,
+    skill: e.skill,
+    topics: e.topics,
+    paths: e.paths,
+    commit: e.commit,
+    testable: e.testable,
+    prose,
+    snippet: snippet ? snippet.replace(/\s+$/, "") : null,
+    snippetLang: e.body.match(/```([\w+-]+)/)?.[1] ?? "",
+    retest,
+  };
 }
 
 export interface RecordOpts {
