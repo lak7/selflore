@@ -6,6 +6,7 @@ import { addEntry, buildWebQuiz, heatCmd, recordCmd, statsCmd } from "../src/lib
 import { DEFAULT_CONFIG, writeConfig } from "../src/lib/config.js";
 import type { Entry } from "../src/lib/entries.js";
 import { computeHeat, groupHeat, hotAreas, HOT } from "../src/lib/heat.js";
+import { buildNotesData, recentActivity, renderNotesHtml } from "../src/lib/notes-html.js";
 import { handlePromptSubmit, handleStop } from "../src/lib/hook-logic.js";
 import type { Result } from "../src/lib/results.js";
 import { readSession } from "../src/lib/session.js";
@@ -251,6 +252,33 @@ describe("heat in the CLI", () => {
     expect(JSON.parse(heatCmd({ json: true }, now).out)[0]).toMatchObject({ project: "acme/api", topic: "auth", hot_notes: 1 });
     expect(statsCmd(undefined, now).out).toMatch(/^selflore stats\n\nWhere you get stuck\n {2}auth · acme\/api/);
     expect(statsCmd("acme/api", now).out).toMatch(/Where you get stuck\n {2}auth — 1 note of 1/);
+  });
+
+  it("the notes page carries heat, the hot areas and recent activity", () => {
+    writeConfig(DEFAULT_CONFIG);
+    const a = note("alpha", "auth");
+    const b = note("bravo", "billing");
+    recordCmd(a, "missed", "recall", ago(1));
+    const data = buildNotesData(now);
+    const card = (id: string) => data.entries.find((c) => c.id === id)!;
+    expect(card(a).heat).toBeGreaterThan(HOT);
+    expect(card(a).heat_why[0]).toMatch(/^missed in a test/);
+    expect(card(b)).toMatchObject({ heat: null, heat_why: [], topics: ["billing"], origin: "write" });
+    expect(data.hot!.map((h) => h.topic)).toEqual(["auth"]);
+    const html = renderNotesHtml({ ...data, server: true });
+    expect(html).toContain("var selfloreHeat");
+    expect(html).toContain("Where you get stuck");
+    expect(html).not.toContain("--m-got");
+  });
+
+  it("counts recent asks, re-asks and loops", () => {
+    const ask = (days: number, session: string, id = "x"): Signal => ({ type: "ask", ts: ago(days).toISOString(), session, project: "p", entry_id: id });
+    const act = recentActivity(
+      [ask(50, "s0"), ask(12, "s1"), ask(3, "s2"), ask(2, "s3", "y"), { type: "loop", ts: ago(4).toISOString(), session: "s4", project: "p", paths: ["a.ts"] }, { type: "loop", ts: ago(70).toISOString(), session: "s5", project: "p", paths: ["a.ts"] }],
+      now,
+    );
+    expect(act).toMatchObject({ days: 30, asks: 3, reasks: 2, loops: 1 });
+    expect(act.asked).toEqual([{ id: "x", n: 3 }, { id: "y", n: 1 }]);
   });
 
   it("a test asks about the hot notes first", () => {

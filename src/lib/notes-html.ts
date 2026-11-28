@@ -1,6 +1,8 @@
 import { readConfig } from "./config.js";
 import { listEntries, splitBody, type Entry } from "./entries.js";
+import { computeHeat, hotAreas, type Heat, type HotArea } from "./heat.js";
 import { computeLinks } from "./links.js";
+import { DAY_MS, readSignals, REASK_AFTER_DAYS, type Signal } from "./signals.js";
 import { GRAPH_CSS, GRAPH_JS } from "./notes-graph.js";
 import { entryStatus, weekOfDate, weekStart, type EntryStatus } from "./notes.js";
 import { readQueue, type Grade, type Queue } from "./queue.js";
@@ -24,6 +26,8 @@ export interface NoteCard {
   status: EntryStatus;
   last_grade: Grade | null; // most recent answer; null = never tested
   attempts: number;
+  heat: number | null; // 0 settled → 1 stuck; null = no signal yet
+  heat_why: string[];
 }
 
 /** One graded answer, trimmed to what the page's stats view needs. */
@@ -54,12 +58,15 @@ export interface NotesData {
   entries: NoteCard[];
   links?: [string, string][]; // related entries, for the graph view
   results?: NoteResult[];
+  hot?: HotArea[]; // where the user gets stuck, hottest first
+  activity?: Activity;
   initial?: { all: boolean; project: string | null };
   server?: boolean; // served by the local notes server: the in-page test is available
 }
 
-export function toCard(e: Entry, tested: Set<string>, queue: Queue, history?: Map<string, History>): NoteCard {
+export function toCard(e: Entry, tested: Set<string>, queue: Queue, history?: Map<string, History>, heat?: Map<string, Heat>): NoteCard {
   const h = history?.get(e.id);
+  const ht = heat?.get(e.id);
   const { prose, snippet } = splitBody(e.body);
   return {
     id: e.id,
@@ -79,6 +86,39 @@ export function toCard(e: Entry, tested: Set<string>, queue: Queue, history?: Ma
     ...entryStatus(e, tested, queue),
     last_grade: h?.last ?? null,
     attempts: h?.attempts ?? 0,
+    heat: ht?.heat ?? null,
+    heat_why: ht?.why ?? [],
+  };
+}
+
+/** What happened in the last 30 days outside of tests: the signals heat is read from. */
+export interface Activity {
+  days: number;
+  asks: number; // questions answered from a note
+  reasks: number; // …for a note that had already answered one a week or more before
+  loops: number; // fail → fix → pass loops
+  asked: { id: string; n: number }[]; // the notes needed most often, all time
+}
+
+export function recentActivity(signals: Signal[], now: Date, days = 30): Activity {
+  const since = now.getTime() - days * DAY_MS;
+  const recent = signals.filter((s) => new Date(s.ts).getTime() >= since);
+  const firstAsk = new Map<string, number>();
+  const count = new Map<string, number>();
+  let reasks = 0;
+  for (const s of [...signals].sort((a, b) => a.ts.localeCompare(b.ts))) {
+    if (s.type !== "ask") continue;
+    const ts = new Date(s.ts).getTime();
+    count.set(s.entry_id, (count.get(s.entry_id) ?? 0) + 1);
+    if (!firstAsk.has(s.entry_id)) firstAsk.set(s.entry_id, ts);
+    else if (ts >= since && ts - firstAsk.get(s.entry_id)! >= REASK_AFTER_DAYS * DAY_MS) reasks++;
+  }
+  return {
+    days,
+    asks: recent.filter((s) => s.type === "ask").length,
+    reasks,
+    loops: recent.filter((s) => s.type === "loop").length,
+    asked: [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([id, n]) => ({ id, n })),
   };
 }
 
@@ -89,12 +129,16 @@ export function buildNotesData(now = new Date()): NotesData {
   const history = gradeHistory(results);
   const queue = readQueue();
   const entries = listEntries();
+  const signals = readSignals();
+  const heat = computeHeat({ entries, results, signals, now });
   return {
     generated_at: now.toISOString(),
     week_start: weekStart(now),
     rating: config.rating,
     keep_sharp: config.keep_sharp,
-    entries: entries.map((e) => toCard(e, tested, queue, history)),
+    entries: entries.map((e) => toCard(e, tested, queue, history, heat)),
+    hot: hotAreas(entries, heat, { limit: 8 }),
+    activity: recentActivity(signals, now),
     links: computeLinks(entries),
     results: results.map((r) => ({ entry_id: r.entry_id, week: weekOfDate(r.ts), grade: r.grade, is_retest: r.is_retest })),
   };
@@ -111,7 +155,7 @@ const CSS = String.raw`
   --border: #e5e2db; --accent: #4f46e5; --accent-soft: #eef0ff; --code-bg: #f6f5f1;
   --bug: #c2410c; --decision: #6d28d9; --concept: #0f766e; --pattern: #a16207;
   --ok: #15803d; --warn: #b45309;
-  --m-got: #0d9488; --m-partial: #d97706; --m-missed: #be185d; --m-untested: #4f46e5;
+
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -120,7 +164,7 @@ const CSS = String.raw`
     --border: #2a2a2f; --accent: #a5b4fc; --accent-soft: #1e1f3a; --code-bg: #121214;
     --bug: #fb923c; --decision: #c4b5fd; --concept: #5eead4; --pattern: #fcd34d;
     --ok: #4ade80; --warn: #fbbf24;
-    --m-got: #0ea5a0; --m-partial: #d97706; --m-missed: #e11d74; --m-untested: #6366f1;
+
     color-scheme: dark;
   }
 }
@@ -176,6 +220,20 @@ header.top { display: flex; align-items: flex-end; justify-content: space-betwee
 .grade + .status { margin-left: 0; }
 .selrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: 12.5px; }
 .statgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 14px; }
+.stathead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); margin: 26px 0 10px; }
+.hotrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.hotrow:first-of-type { border-top: 0; }
+.hotrow .hdot { width: 12px; height: 12px; border-radius: 50%; grid-row: 1 / span 2; }
+.hotrow .hname span { color: var(--muted); }
+.hotrow .hwhy { grid-column: 2; color: var(--muted); font-size: 13px; }
+.hotrow .hacts { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: 6px; }
+.askrow { display: flex; gap: 10px; width: 100%; text-align: left; font: inherit; font-size: 13.5px; color: var(--text); background: transparent; border: 0; border-top: 1px solid var(--border); padding: 9px 0; cursor: pointer; }
+.askrow:first-of-type { border-top: 0; }
+.askrow .n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.2em; }
+.askrow:hover span:last-child { text-decoration: underline; }
+.heatwhy { margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.heatwhy li { padding: 3px 0 3px 18px; position: relative; }
+.heatwhy li::before { content: ""; position: absolute; left: 2px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
 .panel.wide { grid-column: 1 / -1; }
 .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 0 12px; }
@@ -429,6 +487,14 @@ const JS = String.raw`
     return h("div", { class: "code" }, h("div", { class: "codebar" }, h("span", { text: info }), copy), pre);
   }
 
+  // Only shown when there is something to say: warm or stuck. Settled and no-signal notes stay plain.
+  function heatBadge(e) {
+    if (e.heat == null || e.heat < selfloreHeat.WARM) return null;
+    var b = h("span", { class: "badge heat", title: (e.heat_why || []).join("; "), text: e.heat >= selfloreHeat.HOT ? "Stuck here" : "Warm" });
+    b.style.color = selfloreHeat.color(e.heat);
+    b.style.borderColor = selfloreHeat.color(e.heat, 0.45);
+    return b;
+  }
   function topicBadges(e) {
     var f = document.createDocumentFragment();
     topicsOf(e).forEach(function (t) { f.appendChild(h("span", { class: "badge skill", text: t })); });
@@ -442,7 +508,8 @@ const JS = String.raw`
       h("span", { class: "badge level " + e.level, text: LEVEL_LABEL[e.level] || e.level }),
       topicBadges(e),
       e.last_grade ? h("span", { class: "badge grade " + e.last_grade, title: "Your last answer", text: GRADE_LABEL[e.last_grade] + (e.attempts > 1 ? " ×" + e.attempts : "") }) : null,
-      h("span", { class: "badge status " + e.status, text: statusText(e) })));
+      h("span", { class: "badge status " + e.status, text: statusText(e) }),
+      heatBadge(e)));
     c.appendChild(h("div", { class: "q", text: e.testable }));
     var meta = h("div", { class: "meta" });
     if (e.project) meta.appendChild(h("span", { text: e.project }));
@@ -515,10 +582,52 @@ const JS = String.raw`
     var byId = {};
     shown.forEach(function (e) { byId[e.id] = e; });
     var rs = (DATA.results || []).filter(function (r) { return byId[r.entry_id]; });
+
+    // 1. Where you get stuck: read from what you did, not from tests you were made to take.
+    var stuck = h("section", { class: "panel wide" }, h("h2", { text: "Where you get stuck" }));
+    var hot = (DATA.hot || []).filter(function (a) { return !state.project || a.project === state.project; });
+    if (!hot.length) stuck.appendChild(h("p", { class: "statnote", text: "Nothing stands out yet. An area shows up here when you ask about it again, a test keeps failing in its files, or you miss a question on it." }));
+    hot.forEach(function (a) {
+      var row = h("div", { class: "hotrow" });
+      var dot = h("i", { class: "hdot" }); dot.style.background = selfloreHeat.color(a.heat);
+      row.appendChild(dot);
+      row.appendChild(h("div", { class: "hname" }, h("strong", { text: a.topic }), h("span", { text: " · " + a.project })));
+      row.appendChild(h("div", { class: "hwhy", text: a.hot_notes + " of " + a.notes + (a.notes === 1 ? " note" : " notes") + ": " + a.why.join("; ") }));
+      var acts = h("div", { class: "hacts" });
+      acts.appendChild(h("button", { class: "btn", text: "Show", onclick: function () { state.project = a.project; state.skill = a.topic; state.all = true; state.view = "list"; render(); window.scrollTo(0, 0); } }));
+      if (DATA.server) acts.appendChild(h("button", { class: "btn", text: "Test me", onclick: function () { startTest({ project: a.project, skill: a.topic }); } }));
+      row.appendChild(acts);
+      stuck.appendChild(row);
+    });
+    stuck.style.marginBottom = "14px";
+    el.appendChild(stuck);
+
+    // 2. Recall activity: the notes doing their job.
+    var act = DATA.activity || { days: 30, asks: 0, reasks: 0, loops: 0, asked: [] };
+    var all = {}; DATA.entries.forEach(function (e) { all[e.id] = e; });
+    var tiles2 = h("section", { class: "tiles four", "aria-label": "Recall activity" });
+    [[String(act.asks), "Questions answered from your notes · " + act.days + " days"],
+     [String(act.reasks), "Asked again"],
+     [String(act.loops), "Fail → fix loops"],
+     [String(shown.filter(function (e) { return e.heat != null && e.heat >= selfloreHeat.HOT; }).length), "Notes where you get stuck"]].forEach(function (t) {
+      tiles2.appendChild(h("div", { class: "tile" }, h("div", { class: "n", text: t[0] }), h("div", { class: "l", text: t[1] })));
+    });
+    el.appendChild(tiles2);
+    var asked = (act.asked || []).filter(function (a) { return all[a.id]; });
+    if (asked.length) {
+      var ap = h("section", { class: "panel wide" }, h("h2", { text: "Notes you needed most" }));
+      asked.forEach(function (a) {
+        ap.appendChild(h("button", { class: "askrow", onclick: function () { state.q = ""; state.all = true; state.view = "list"; state.project = all[a.id].project; render(); var c = document.getElementById(a.id); if (c) c.scrollIntoView({ block: "center" }); } },
+          h("span", { class: "n", text: a.n + "×" }), h("span", { text: all[a.id].testable })));
+      });
+      ap.style.marginBottom = "14px";
+      el.appendChild(ap);
+    }
+
+    // 3. Tests you chose to take.
+    el.appendChild(h("h3", { class: "stathead", text: "Tests you took" }));
     if (!rs.length) {
-      el.appendChild(h("div", { class: "empty" }, h("strong", { text: "No answers yet" }),
-        shown.length ? "None of the " + shown.length + " entries in view have been tested. " + (DATA.server ? "Take the test, or pick a project and test just that." : "Run /selflore test in Claude Code.")
-                     : "No entries in view. Try another week or All time."));
+      el.appendChild(h("p", { class: "statnote", text: shown.length ? "None of the " + shown.length + " notes in view have been tested. That is fine: a test is something you ask for." : "No notes in view. Try another week or All time." }));
       return;
     }
     var pass = function (list) { return list.filter(function (r) { return r.grade === "got"; }).length; };
@@ -527,7 +636,7 @@ const JS = String.raw`
     [[pctText(pass(rs), rs.length), "Pass rate · " + pass(rs) + "/" + rs.length],
      [String(rs.length), "Answers"],
      [pctText(pass(first), first.length), "First-attempt pass"],
-     [pctText(pass(retest), retest.length), "Retest pass"]].forEach(function (t) {
+     [pctText(pass(retest), retest.length), "Second-time pass"]].forEach(function (t) {
       tiles.appendChild(h("div", { class: "tile" }, h("div", { class: "n", text: t[0] }), h("div", { class: "l", text: t[1] })));
     });
     el.appendChild(tiles);
@@ -544,6 +653,8 @@ const JS = String.raw`
   }
 
   // ---- Graph view ----
+  var heatbar = document.getElementById("heatbar");
+  if (heatbar) heatbar.style.background = selfloreHeat.gradient();
   var graph = null;
   function renderGraph(shown) {
     if (!graph) {
@@ -845,7 +956,7 @@ export function renderNotesHtml(data: NotesData): string {
     <button id="testbtn" class="testbtn" hidden title="Up to 10 questions: what you missed last time, then your newest notes">Test me</button>
   </header>
   <div id="notesview">
-  <section class="tiles" id="tiles" aria-label="Summary"></section>
+  <section class="tiles four" id="tiles" aria-label="Summary"></section>
   <div class="sharp" id="sharp"></div>
   <div class="filters">
     <div class="views">
@@ -869,15 +980,13 @@ export function renderNotesHtml(data: NotesData): string {
         <button data-group="skill" aria-pressed="false">Topic</button>
         <button data-group="kind" aria-pressed="false">Kind</button>
       </div>
-      <div class="legend" aria-label="Dot colours">
-        <span><i style="--c: var(--m-got)"></i>Got it</span>
-        <span><i class="half" style="--c: var(--m-partial)"></i>Partial</span>
-        <span><i class="diamond" style="--c: var(--m-missed)"></i>Missed</span>
-        <span><i class="small" style="--c: var(--m-untested)"></i>Untested</span>
+      <div class="legend" aria-label="Dot colours: a heat map of where you get stuck">
+        <span>Settled</span><span class="heatbar" id="heatbar" aria-hidden="true"></span><span>Stuck</span>
+        <span><i class="hollow small" style="--c: var(--faint)"></i>No signal yet</span>
       </div>
     </div>
     <div class="gwrap" id="gwrap">
-      <canvas id="gcanvas" role="img" aria-label="Entries grouped into clusters and coloured by how well you know them. The List view has the same entries as text."></canvas>
+      <canvas id="gcanvas" role="img" aria-label="Notes grouped into clusters and coloured as a heat map: red where you get stuck, blue where things are settled, grey where there is no signal yet. The List view has the same notes as text."></canvas>
       <div class="ghint" id="ghint"></div>
       <div class="gempty" id="gempty" hidden>No entries match. Clear a filter or switch to All time.</div>
       <div class="gzoom">

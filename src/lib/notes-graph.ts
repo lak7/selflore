@@ -1,7 +1,9 @@
-// The notes page's graph view: you → hubs (project | skill | kind) → entries, laid out by a small
-// force simulation and drawn on one canvas. Dot colour is how well the entry is known, so the
-// picture is a map of gaps. The simulation and pan/zoom follow teamlore's scarmap; the rendering is
-// dots instead of cards so a few hundred entries stay readable.
+// The notes page's graph view: you → hubs (project | topic | kind) → entries, laid out by a small
+// force simulation and drawn on one canvas. Dot colour is heat: red where the user gets stuck, blue
+// where things are settled, grey where there is no signal yet. It is a map, not a grade. The
+// simulation and pan/zoom follow teamlore's scarmap; the rendering is dots instead of cards so a
+// few hundred entries stay readable. This is the flat view; the 3D one (web/graph3d.js) shares the
+// heat scale and the side panel defined here.
 
 export const GRAPH_CSS = String.raw`
 .views { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
@@ -20,6 +22,9 @@ export const GRAPH_CSS = String.raw`
 .legend i.diamond { border-radius: 1px; transform: rotate(45deg) scale(0.85); }
 .legend i.small { width: 8px; height: 8px; }
 .legend i.ring { background: transparent; border: 1.5px solid var(--c); width: 13px; height: 13px; }
+.legend .heatbar { width: 120px; height: 8px; border-radius: 4px; display: inline-block; }
+.gpanel .counts dt i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--c); box-sizing: border-box; }
+.gpanel .counts dt i.hollow { background: transparent; border: 2px solid var(--c); }
 .gwrap {
   position: relative; left: 50%; transform: translateX(-50%); width: min(1240px, calc(100vw - 32px));
   height: min(74vh, 780px); min-height: 440px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
@@ -54,8 +59,95 @@ export const GRAPH_CSS = String.raw`
 }
 `;
 
-// Plain ES2017, no template literals, like the page script. Defines window.selfloreGraph(opts).
+// Plain ES2017, no template literals, like the page script. Defines window.selfloreGraph(opts),
+// plus the heat scale and side panel that the 3D graph reuses.
 export const GRAPH_JS = String.raw`
+// The heat scale: one place for the colours, the bands and the group rule (same as heat.ts).
+var selfloreHeat = (function () {
+  var STOPS = [[0, [47, 123, 255]], [0.5, [160, 92, 240]], [0.75, [232, 69, 122]], [1, [255, 59, 48]]];
+  var HOT = 0.7, WARM = 0.5;
+  function rgb(h) {
+    h = Math.max(0, Math.min(1, h));
+    for (var i = 1; i < STOPS.length; i++) {
+      if (h <= STOPS[i][0]) {
+        var a = STOPS[i - 1], b = STOPS[i], t = (h - a[0]) / (b[0] - a[0]);
+        return [0, 1, 2].map(function (k) { return Math.round(a[1][k] + (b[1][k] - a[1][k]) * t); });
+      }
+    }
+    return STOPS[STOPS.length - 1][1];
+  }
+  function color(h, alpha) { var c = rgb(h); return alpha == null ? "rgb(" + c.join(",") + ")" : "rgba(" + c.join(",") + "," + alpha + ")"; }
+  function band(h) { return h == null ? "none" : h >= HOT ? "stuck" : h >= WARM ? "warm" : "settled"; }
+  // A group leans toward its hottest note, so one real trouble spot shows from a distance.
+  function group(values) {
+    var known = values.filter(function (v) { return v != null; });
+    if (!known.length) return null;
+    var sum = 0, max = 0;
+    known.forEach(function (v) { sum += v; if (v > max) max = v; });
+    return 0.6 * (sum / known.length) + 0.4 * max;
+  }
+  function gradient() { return "linear-gradient(90deg, " + [0, 0.25, 0.5, 0.75, 1].map(function (v) { return color(v); }).join(", ") + ")"; }
+  return { HOT: HOT, WARM: WARM, rgb: rgb, color: color, band: band, group: group, gradient: gradient,
+    BANDS: [["stuck", "Where you get stuck", 0.92], ["warm", "Warm", 0.6], ["settled", "Settled", 0.12], ["none", "No signal yet", null]] };
+})();
+
+/**
+ * Fill the side panel for a selected node. Shared by the flat and the 3D graph.
+ * node: { type: "entry", e, related: [entry…] } or { type: "hub", key, label, group, entries: [entry…] }
+ * api:  { close(), selectEntry(id) }
+ */
+function selfloreGraphPanel(opts, panel, node, api) {
+  var h = opts.h;
+  panel.textContent = ""; panel.hidden = false;
+  function head(title) {
+    return h("div", { class: "phead" }, h("h3", { text: title }), h("button", { class: "btn quiet", "aria-label": "Close", text: "✕", onclick: api.close }));
+  }
+  function dot(heat) {
+    var i = h("i", { class: heat == null ? "hollow" : "" });
+    i.style.setProperty("--c", heat == null ? "var(--faint)" : selfloreHeat.color(heat));
+    return i;
+  }
+  if (node.type === "entry") {
+    var e = node.e;
+    panel.appendChild(head("Note"));
+    panel.appendChild(opts.card(e));
+    var why = h("ul", { class: "heatwhy" });
+    why.style.setProperty("--c", e.heat == null ? "var(--faint)" : selfloreHeat.color(e.heat));
+    if (e.heat == null) why.appendChild(h("li", { text: "No signal yet: nothing here has been asked about, tested or fought with." }));
+    else (e.heat_why || []).forEach(function (w) { why.appendChild(h("li", { text: w.charAt(0).toUpperCase() + w.slice(1) })); });
+    panel.appendChild(why);
+    if (node.related && node.related.length) {
+      var rel = h("div", { class: "related" }, h("div", { class: "label", text: "Related" }));
+      node.related.forEach(function (m) { rel.appendChild(h("button", { text: m.testable, onclick: function () { api.selectEntry(m.id); } })); });
+      panel.appendChild(rel);
+    }
+    return;
+  }
+  var list = node.entries, total = list.length, counts = { stuck: 0, warm: 0, settled: 0, none: 0 };
+  list.forEach(function (e) { counts[selfloreHeat.band(e.heat)]++; });
+  panel.appendChild(head(node.label));
+  panel.appendChild(h("p", { class: "sub", text: total + (total === 1 ? " note" : " notes") + (counts.stuck ? " · you get stuck on " + counts.stuck : "") }));
+  var dl = h("dl", { class: "counts" });
+  selfloreHeat.BANDS.forEach(function (row) {
+    dl.appendChild(h("dt", null, dot(row[2]), row[1]));
+    dl.appendChild(h("dd", { text: String(counts[row[0]]) }));
+  });
+  panel.appendChild(dl);
+  var actions = h("div", { class: "actions" });
+  var scope = node.group === "project" ? { project: node.key } : node.group === "skill" ? { skill: node.key } : null;
+  var n = scope && opts.canTest ? opts.clusterCount(scope) : 0;
+  if (n) actions.appendChild(h("button", { class: "btn primary", text: "Test this cluster · " + n, onclick: function () { opts.onTest(scope); } }));
+  actions.appendChild(h("button", { class: "btn", text: "Show in list", onclick: function () { opts.onFilter(node.group, node.key); } }));
+  panel.appendChild(actions);
+  if (scope && opts.canTest && !n) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything has been asked and passed." }));
+  var hottest = list.filter(function (e) { return e.heat != null && e.heat >= selfloreHeat.WARM; }).sort(function (a, b) { return b.heat - a.heat; }).slice(0, 4);
+  if (hottest.length) {
+    var rel2 = h("div", { class: "related" }, h("div", { class: "label", text: "Hottest here" }));
+    hottest.forEach(function (m) { rel2.appendChild(h("button", { text: m.testable, onclick: function () { api.selectEntry(m.id); } })); });
+    panel.appendChild(rel2);
+  }
+}
+
 function selfloreGraph(opts) {
   var h = opts.h;
   var wrap = opts.wrap, canvas = opts.canvas, panel = opts.panel, emptyEl = opts.empty;
@@ -77,12 +169,8 @@ function selfloreGraph(opts) {
 
   function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function readColors() {
-    ["--bg", "--surface", "--text", "--muted", "--faint", "--border", "--accent", "--m-got", "--m-partial", "--m-missed", "--m-untested"].forEach(function (v) { colors[v] = cssVar(v) || "#888"; });
+    ["--bg", "--surface", "--text", "--muted", "--faint", "--border", "--accent"].forEach(function (v) { colors[v] = cssVar(v) || "#888"; });
   }
-
-  // What an entry dot shows: the last grade if there is one, else untested.
-  function mastery(e) { return e.last_grade || "untested"; }
-  var MASTERY_VAR = { got: "--m-got", partial: "--m-partial", missed: "--m-missed", untested: "--m-untested" };
 
   function hubRadius(n) { return 6 + Math.min(13, Math.sqrt(n) * 2); }
 
@@ -156,12 +244,7 @@ function selfloreGraph(opts) {
   }
 
   function tallyHubs() {
-    hubs.forEach(function (hub) {
-      var c = { got: 0, partial: 0, missed: 0, untested: 0 };
-      hub.leaves.forEach(function (n) { c[mastery(n.e)]++; });
-      hub.counts = c;
-      hub.graded = c.got + c.partial + c.missed;
-    });
+    hubs.forEach(function (hub) { hub.heat = selfloreHeat.group(hub.leaves.map(function (n) { return n.e.heat; })); });
   }
 
   function tick() {
@@ -273,30 +356,31 @@ function selfloreGraph(opts) {
       var x = sx(n), y = sy(n), r = sr(n);
       ctx.globalAlpha = on && !on[n.id] && n !== root ? 0.18 : 1;
       if (n.type === "entry") {
-        var m = mastery(n.e), c = colors[MASTERY_VAR[m]];
-        // Shape repeats what colour says, so the map still reads without colour vision:
-        // got = disc, partial = half disc, missed = diamond, untested = small disc.
-        if (m === "untested") r *= 0.82;
-        ctx.beginPath();
-        if (m === "missed") { var q = r * 1.25; ctx.moveTo(x, y - q); ctx.lineTo(x + q, y); ctx.lineTo(x, y + q); ctx.lineTo(x - q, y); ctx.closePath(); }
-        else ctx.arc(x, y, r, 0, Math.PI * 2);
-        if (m === "partial") {
+        var ht = n.e.heat;
+        // Size and fill repeat what colour says, so the map still reads without colour vision:
+        // no signal = small hollow ring; settled = small disc; the hotter, the bigger, with a glow.
+        if (ht == null) {
+          r *= 0.72;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = colors["--surface"]; ctx.fill();
-          ctx.save(); ctx.clip(); ctx.fillStyle = c; ctx.fillRect(x - r, y - r, r, r * 2); ctx.restore();
-          ctx.lineWidth = 1.6; ctx.strokeStyle = c; ctx.stroke();
-        } else { ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--surface"]; ctx.stroke(); }
+          ctx.lineWidth = 1.4; ctx.strokeStyle = colors["--faint"]; ctx.stroke();
+        } else {
+          r *= 0.85 + ht * 0.6;
+          var c = selfloreHeat.color(ht);
+          if (ht >= selfloreHeat.HOT) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fillStyle = selfloreHeat.color(ht, 0.22); ctx.fill(); }
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--surface"]; ctx.stroke();
+        }
         if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
       } else {
+        // A hub's ring is the heat of its notes: the hottest area of a codebase shows from a distance.
+        var hc = n.type === "hub" && n.heat != null ? selfloreHeat.color(n.heat) : null;
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = n.type === "root" ? colors["--text"] : colors["--surface"]; ctx.fill();
-        ctx.lineWidth = n === selected || n === hover ? 3 : 2;
-        ctx.strokeStyle = n === selected || n === hover ? colors["--text"] : colors["--faint"];
+        ctx.lineWidth = hc ? 3.5 : 2;
+        ctx.strokeStyle = hc || colors["--faint"];
         ctx.stroke();
-        if (n.type === "hub" && n.graded) {
-          // Pass-rate arc: how much of what you've been tested on here you got.
-          ctx.beginPath(); ctx.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (n.counts.got / n.graded));
-          ctx.lineWidth = 3; ctx.strokeStyle = colors["--m-got"]; ctx.stroke();
-        }
+        if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
       }
     }
 
@@ -311,7 +395,7 @@ function selfloreGraph(opts) {
         label(truncate(n.e.testable, n === hover || n === selected ? 72 : 38), sx(n), sy(n) + sr(n) + 5, n === hover || n === selected);
       } else {
         ctx.globalAlpha = dim ? 0.25 : 1;
-        label(n.type === "hub" ? truncate(n.label, 30) + " · " + n.leaves.length : n.label, sx(n), sy(n) + sr(n) + (n.type === "hub" && n.graded ? 9 : 5), true);
+        label(n.type === "hub" ? truncate(n.label, 30) + " · " + n.leaves.length : n.label, sx(n), sy(n) + sr(n) + 6, true);
       }
     }
     ctx.globalAlpha = 1;
@@ -428,43 +512,14 @@ function selfloreGraph(opts) {
 
   // ---- side panel ----
   function closePanel() { selected = null; panel.hidden = true; panel.textContent = ""; draw(); }
-  function head(title) {
-    return h("div", { class: "phead" }, h("h3", { text: title }), h("button", { class: "btn quiet", "aria-label": "Close", text: "✕", onclick: closePanel }));
-  }
-  function swatch(m) {
-    var i = h("i", { class: { partial: "half", missed: "diamond", untested: "small" }[m] || "" });
-    i.style.setProperty("--c", "var(" + MASTERY_VAR[m] + ")");
-    return i;
-  }
   function select(n) {
     selected = n;
-    panel.textContent = ""; panel.hidden = false;
+    var api = { close: closePanel, selectEntry: function (id) { if (byId[id]) select(byId[id]); } };
     if (n.type === "entry") {
-      panel.appendChild(head("Entry"));
-      panel.appendChild(opts.card(n.e));
-      var near = Object.keys(adj[n.id] || {}).map(function (id) { return byId[id]; }).filter(Boolean);
-      if (near.length) {
-        var rel = h("div", { class: "related" }, h("div", { class: "label", text: "Related" }));
-        near.forEach(function (m) { rel.appendChild(h("button", { text: m.e.testable, onclick: function () { select(m); } })); });
-        panel.appendChild(rel);
-      }
+      var near = Object.keys(adj[n.id] || {}).map(function (id) { return byId[id]; }).filter(Boolean).map(function (m) { return m.e; });
+      selfloreGraphPanel(opts, panel, { type: "entry", e: n.e, related: near }, api);
     } else {
-      var c = n.counts, total = n.leaves.length;
-      panel.appendChild(head(n.label));
-      panel.appendChild(h("p", { class: "sub", text: total + (total === 1 ? " entry" : " entries") + (n.graded ? " · " + Math.round((c.got / n.graded) * 100) + "% of " + n.graded + " tested passed" : " · none tested yet") }));
-      var dl = h("dl", { class: "counts" });
-      [["got", "Got it"], ["partial", "Partial"], ["missed", "Missed"], ["untested", "Untested"]].forEach(function (row) {
-        dl.appendChild(h("dt", null, swatch(row[0]), row[1]));
-        dl.appendChild(h("dd", { text: String(c[row[0]]) }));
-      });
-      panel.appendChild(dl);
-      var actions = h("div", { class: "actions" });
-      var scope = group === "project" ? { project: n.key } : group === "skill" ? { skill: n.key } : null;
-      var due = scope && opts.canTest ? opts.clusterCount(scope) : 0;
-      if (due) actions.appendChild(h("button", { class: "btn primary", text: "Test this cluster · " + due, onclick: function () { opts.onTest(scope); } }));
-      actions.appendChild(h("button", { class: "btn", text: "Show in list", onclick: function () { opts.onFilter(group, n.key); } }));
-      panel.appendChild(actions);
-      if (scope && opts.canTest && !due) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything has been asked and passed." }));
+      selfloreGraphPanel(opts, panel, { type: "hub", key: n.key, label: n.label, group: group, entries: n.leaves.map(function (l) { return l.e; }) }, api);
     }
     // Keep the selected node in the part of the canvas the panel doesn't cover.
     var free = width - panel.offsetWidth - 24;
