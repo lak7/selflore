@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Intensity } from "./config.js";
+import { isQuestion } from "./question.js";
 
 /**
  * Cheap heuristics over a Claude Code transcript (JSONL) that decide whether a stretch
@@ -8,7 +9,12 @@ import type { Intensity } from "./config.js";
  * tradeoffs and corrections are judged by the capture model itself.
  */
 
-export const MIN_LINES: Record<Intensity, number> = { light: 80, normal: 30, thorough: 15 };
+// What the agent wrote is a weak sign of what the user doesn't know, so a write has to be big to
+// count on its own. What the user asked to have explained (below) is the strong sign.
+export const MIN_LINES: Record<Intensity, number> = { light: 150, normal: 80, thorough: 30 };
+
+/** An answer this long, to a question, with no code written, is an explanation worth keeping. */
+export const MIN_EXPLANATION_WORDS = 120;
 
 const DEP_FILES = new Set([
   "package.json",
@@ -34,6 +40,9 @@ export interface Triggers {
   largeWrites: string[]; // file paths
   depChanges: string[];
   bugFixLoop: boolean;
+  loopFiles: string[]; // files edited between a failing run and the passing one
+  explained: number; // questions the user asked that were answered with a real explanation and no code
+  edited: string[]; // every code file edited in the range
 }
 
 export interface WriteInfo {
@@ -78,21 +87,42 @@ export function detectTriggers(jsonl: string, opts: DetectOpts = {}): Triggers {
   const edits = new Map<string, number>();
   const depChanges = new Set<string>();
   const testCmds = new Map<string, boolean>(); // tool_use id -> is a test command
-  const seq: ("fail" | "pass" | "edit")[] = [];
+  const seq: { ev: "fail" | "pass" | "edit"; file?: string }[] = [];
+
+  // An explanation: the user asks a question, the agent answers in prose, and no code is written
+  // before the user speaks again.
+  let explained = 0;
+  let asked = false;
+  let prose = 0;
+  let wrote = false;
+  const closeTurn = () => {
+    if (asked && !wrote && prose >= MIN_EXPLANATION_WORDS) explained++;
+  };
+  const userSpoke = (text: string) => {
+    if (!text.trim() || text.startsWith("<")) return; // tool output, reminders, pasted blocks
+    closeTurn();
+    asked = isQuestion(text);
+    prose = 0;
+    wrote = false;
+  };
 
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
-    let line: { type?: string; message?: { content?: unknown } };
+    let line: { type?: string; isMeta?: boolean; message?: { content?: unknown } };
     try {
       line = JSON.parse(raw);
     } catch {
       continue;
     }
     const content = line.message?.content;
+    if (line.type === "user" && !line.isMeta && typeof content === "string") userSpoke(content);
     if (!Array.isArray(content)) continue;
 
     for (const block of content as Record<string, unknown>[]) {
-      if (block.type === "tool_use") {
+      if (block.type === "text" && typeof block.text === "string") {
+        if (line.type === "user" && !line.isMeta) userSpoke(block.text);
+        else if (line.type === "assistant") prose += block.text.split(/\s+/).filter(Boolean).length;
+      } else if (block.type === "tool_use") {
         const tu = block as unknown as ToolUse;
         const input = tu.input ?? {};
         const file = typeof input.file_path === "string" ? input.file_path : "";
@@ -110,7 +140,8 @@ export function detectTriggers(jsonl: string, opts: DetectOpts = {}): Triggers {
           added.set(file, Math.max(added.get(file) ?? 0, n));
           edits.set(file, (edits.get(file) ?? 0) + 1);
           if (DEP_FILES.has(path.basename(file))) depChanges.add(file);
-          seq.push("edit");
+          seq.push({ ev: "edit", file });
+          wrote = true;
         } else if (tu.name === "Bash" && typeof input.command === "string") {
           testCmds.set(tu.id, TEST_CMD.test(input.command));
           if (/\b(npm|pnpm|yarn|bun) (add|install|i) \S|\bpip install \S|\bcargo add\b|\bgo get\b/.test(input.command))
@@ -120,32 +151,43 @@ export function detectTriggers(jsonl: string, opts: DetectOpts = {}): Triggers {
         const id = String(block.tool_use_id ?? "");
         if (!testCmds.get(id)) continue;
         const failed = block.is_error === true || FAIL_TEXT.test(contentText(block.content));
-        seq.push(failed ? "fail" : "pass");
+        seq.push({ ev: failed ? "fail" : "pass" });
       }
     }
   }
+  closeTurn();
 
   const largeWrites = [...added]
     .filter(([file, n]) => n >= minLines && (opts.keepWrite?.({ file, editCount: edits.get(file) ?? 1 }) ?? true))
     .map(([file]) => file);
 
-  // fail → (edit)+ → pass
+  // fail → (edit)+ → pass, as many times as it happens; the files edited inside a loop are what was fought with.
   let bugFixLoop = false;
+  const loopFiles = new Set<string>();
   let state: "idle" | "failed" | "edited" = "idle";
-  for (const ev of seq) {
-    if (ev === "fail") state = "failed";
-    else if (ev === "edit" && state !== "idle") state = "edited";
-    else if (ev === "pass" && state === "edited") {
-      bugFixLoop = true;
-      break;
-    } else if (ev === "pass") state = "idle";
+  let current: string[] = [];
+  for (const { ev, file } of seq) {
+    if (ev === "fail") {
+      if (state === "idle") current = [];
+      state = state === "edited" ? "edited" : "failed";
+    } else if (ev === "edit" && state !== "idle") {
+      state = "edited";
+      if (file) current.push(file);
+    } else if (ev === "pass") {
+      if (state === "edited") {
+        bugFixLoop = true;
+        for (const f of current) loopFiles.add(f);
+      }
+      state = "idle";
+      current = [];
+    }
   }
 
-  return { largeWrites, depChanges: [...depChanges], bugFixLoop };
+  return { largeWrites, depChanges: [...depChanges], bugFixLoop, loopFiles: [...loopFiles], explained, edited: [...edits.keys()] };
 }
 
 export function anyTrigger(t: Triggers): boolean {
-  return t.largeWrites.length > 0 || t.depChanges.length > 0 || t.bugFixLoop;
+  return t.largeWrites.length > 0 || t.depChanges.length > 0 || t.bugFixLoop || t.explained > 0;
 }
 
 export function describeTriggers(t: Triggers): string {
@@ -153,6 +195,7 @@ export function describeTriggers(t: Triggers): string {
   if (t.largeWrites.length) parts.push(`changes to ${t.largeWrites.map((f) => path.basename(f)).join(", ")}`);
   if (t.depChanges.length) parts.push("new dependencies");
   if (t.bugFixLoop) parts.push("a fail → fix → pass loop");
+  if (t.explained) parts.push(t.explained === 1 ? "an explanation the user asked for" : `${t.explained} explanations the user asked for`);
   return parts.join("; ");
 }
 

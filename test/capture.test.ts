@@ -93,7 +93,7 @@ describe("triggers", () => {
   });
 
   it("uses the intensity's line threshold", () => {
-    const jsonl = write("/r/src/a.ts", 40);
+    const jsonl = write("/r/src/a.ts", 100);
     expect(detectTriggers(jsonl, { minLines: MIN_LINES.light }).largeWrites).toEqual([]);
     expect(detectTriggers(jsonl, { minLines: MIN_LINES.normal }).largeWrites).toEqual(["/r/src/a.ts"]);
   });
@@ -150,21 +150,21 @@ describe("hooks never block", () => {
     const deps = { spawn: (a: WorkerArgs) => (spawned.push(a), true), keepWrite: keepAll };
 
     expect(handleStop(input(), deps)).toBe("none");
-    append(write("/r/src/a.ts", 50));
+    append(write("/r/src/a.ts", 90));
     expect(handleStop(input(), deps)).toBe("spawned");
     expect(spawned[0]).toMatchObject({ session: "s1", from: 0 });
     expect(handleStop(input(), deps)).toBe("locked");
 
     updateSession("s1", { capturing_since: null }); // worker finished
     expect(handleStop(input(), deps)).toBe("none"); // nothing new since
-    append(write("/r/src/b.ts", 50));
+    append(write("/r/src/b.ts", 90));
     expect(handleStop(input(), deps)).toBe("spawned");
     expect(spawned[1].from).toBe(spawned[0].to); // only the new range
   });
 
   it("quiet: leaves a hint that the next prompt delivers exactly once", () => {
     setup({ capture: "quiet" });
-    append(write("/r/src/a.ts", 50));
+    append(write("/r/src/a.ts", 90));
     expect(handleStop(input(), { keepWrite: keepAll, spawn: () => true })).toBe("pending");
     expect(handlePromptSubmit(input())).toMatch(/^selflore: recent work had changes to a\.ts\. At a natural pause/);
     expect(handlePromptSubmit(input())).toBe("");
@@ -172,7 +172,7 @@ describe("hooks never block", () => {
 
   it("off: does nothing", () => {
     setup({ capture: "off" });
-    append(write("/r/src/a.ts", 50));
+    append(write("/r/src/a.ts", 90));
     expect(handleStop(input(), { keepWrite: keepAll, spawn: () => true })).toBe("off");
   });
 

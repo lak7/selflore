@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { effectiveFocus, readConfig, type Config } from "./config.js";
-import { GENERIC_TOPICS, listEntries, normalizeTopics, validateEntry, type Entry, type Kind, type Level } from "./entries.js";
+import { GENERIC_TOPICS, listEntries, normalizeTopics, ORIGINS, validateEntry, type Entry, type Kind, type Level, type Origin } from "./entries.js";
 import { capturePrompt } from "./capture-prompt.js";
 import { projectInfo, storeEntry } from "./commands.js";
 import { paths } from "./paths.js";
@@ -101,6 +101,7 @@ export function toDraft(raw: unknown, focusMode: string): Partial<Entry> | null 
     kind: r.kind as Kind,
     level: r.level as Level,
     topics: normalizeTopics(r.topics, r.skill),
+    ...(ORIGINS.includes(r.origin as Origin) ? { origin: r.origin as Origin } : {}), // anything else: inferred from the kind
     paths: Array.isArray(r.paths) ? r.paths.filter((p): p is string => typeof p === "string") : [],
     testable: typeof r.testable === "string" ? r.testable.trim() : "",
     body: `${typeof r.body === "string" ? r.body.trim() : ""}${snippet ? `\n\n\`\`\`${lang}\n${snippet}\n\`\`\`` : ""}`,

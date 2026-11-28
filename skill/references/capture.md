@@ -40,11 +40,12 @@ Run it from the project's working directory so `project` and `commit` are detect
   - `design`: architecture and tradeoffs. Good: "Why a queue instead of cron here, and what breaks with two replicas?" Bad: "What is the queue library called?"
   - If the focus is `details` or `design`, log only that level. In `mixed`, tag each entry honestly.
 - **topics:** 1 to 3, lowercase. First the technology, library or subsystem (`postgres`, `fastapi`, `stripe webhooks`), then the concept (`idempotency`, `retry logic`, `race condition`). This is how the user finds and groups notes later, so reuse a topic the project already has (`{{SL}} entry list` shows them) before inventing one. Never a kind of work: not `architecture`, `debugging`, `fundamentals` or `design`.
+- **origin** (optional): `asked` when the user asked for this explanation, `bugfix` when something failed and was root-caused, `dependency` for a new or changed library, `write` otherwise. Left out, it is inferred from the kind.
 - **paths:** the files involved, relative to the repo root.
 - **testable:** a single question written *now*, while context is fresh. It should test understanding, not trivia:
   - Good: "Why X over Y?", "What breaks if…?", "What happens when the input is…?", "Where would this fail under concurrency?"
   - Bad: "What is the name of the function that…?", "Which file contains…?"
-- **Body:** at most ~120 words of prose saying *what* happened and *why*, including the reason a tradeoff was made or what the root cause was. This is the answer key the grader uses later, so include the facts a correct answer must contain.
+- **Body:** at most ~120 words. Lead with what the code alone can't tell anyone: why it was done this way, what was rejected, which bug or constraint forced it. Then what the code does, only as much as the why needs. This is the note the user reads later and the answer key a test is graded against, so include the facts a correct answer must contain.
 - **Snippet (strongly recommended):** one fenced code block of at most 40 lines with the essential code *as it is now*. The weekly test uses it for predict-behavior and find-the-bug questions, even after the file changes. For a `bug` entry, include the **fixed** code and name the original bug in the prose.
 
 ## Responses from `entry add`
@@ -56,8 +57,8 @@ Run it from the project's working directory so `project` and `commit` are detect
 ## Choosing what to log
 
 When several moments are candidates, prefer:
-1. A match with the user's `keep_sharp` areas and the effective focus.
+1. Something the user asked to have explained. They have just said what they didn't know. (Skip one-line facts: what a flag does, where a file lives.)
 2. Bugs and corrected decisions. These are the moments the user is most likely to have missed.
-3. Anything the user didn't visibly read.
+3. A match with the user's `keep_sharp` areas and the effective focus.
 
 Prefer one deep entry over two shallow ones.

@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { toDraft } from "../src/lib/background.js";
+import { capturePrompt } from "../src/lib/capture-prompt.js";
+import { DEFAULT_CONFIG } from "../src/lib/config.js";
 import { addEntry, buildWebQuiz } from "../src/lib/commands.js";
 import { isSharp, listEntries, needsTopics, normalizeTopics, parseEntry } from "../src/lib/entries.js";
 import { applyRetag, proposeRetag, readProposal, retagCmd } from "../src/lib/retag.js";
@@ -67,6 +69,16 @@ describe("topics", () => {
     expect(toDraft({ ...base, topics: ["Redis", "debugging"] }, "mixed")!.topics).toEqual(["redis"]);
     expect(toDraft({ ...base, skill: "redis" }, "mixed")!.topics).toEqual(["redis"]);
     expect(toDraft(base, "mixed")).toBeNull();
+  });
+
+  it("background capture keeps a valid origin and leaves anything else to be inferred", () => {
+    const base = { kind: "concept", level: "detail", testable: "Why?", body: "b", topics: ["redis"] };
+    expect(toDraft({ ...base, origin: "asked" }, "mixed")!.origin).toBe("asked");
+    expect(toDraft({ ...base, origin: "nonsense" }, "mixed")).not.toHaveProperty("origin");
+    const prompt = capturePrompt(DEFAULT_CONFIG, DEFAULT_CONFIG.focus);
+    expect(prompt).toContain('"origin": "asked"|"bugfix"|"dependency"|"write"');
+    expect(prompt).toContain("Lead with what the code alone can't tell anyone");
+    expect(prompt).not.toMatch(/weekly test/);
   });
 
   it("stats follow an entry's current topic, so answers from before a re-tag aren't stranded", () => {
