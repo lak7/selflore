@@ -32,6 +32,7 @@ import {
   type Origin,
 } from "./entries.js";
 import { applyGrade, dueItems, readQueue, writeQueue, type Grade } from "./queue.js";
+import { fileSig, freshness, rank, RECALL_MIN, toDoc } from "./recall.js";
 import {
   appendResult,
   MAX_ANSWER_CHARS,
@@ -71,11 +72,12 @@ export function projectName(dir: string): string {
   return path.resolve(dir).split(path.sep).filter(Boolean).slice(-2).join("/") || dir;
 }
 
-export function projectInfo(cwd: string): { project: string; commit: string } {
+export function projectInfo(cwd: string): { project: string; commit: string; root: string } {
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   return {
     project: projectName(top || cwd),
     commit: top ? git(cwd, ["rev-parse", "--short", "HEAD"]) : "",
+    root: top || path.resolve(cwd),
   };
 }
 
@@ -134,6 +136,8 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
   const topics = normalizeTopics(parsed.topics, parsed.skill);
   const origin: Origin = ORIGINS.includes(parsed.origin as Origin) ? (parsed.origin as Origin) : inferOrigin(parsed.kind);
   const session = readSession(opts.session);
+  // Fingerprint the files now, so a later recall can tell whether the code has moved on.
+  const sigOf = (ps: string[]) => (project === info.project ? fileSig(info.root, ps) : "");
 
   const target = findMergeTarget({ project, paths, testable }, testedEntryIds(readResults()));
   if (target) {
@@ -145,6 +149,7 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
       topics,
       origin,
       paths: [...new Set([...target.paths, ...paths])],
+      sig: sigOf([...new Set([...target.paths, ...paths])]),
       testable,
       commit: commit || target.commit,
       body: parsed.body ?? target.body,
@@ -167,6 +172,7 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
     topics,
     origin,
     paths,
+    sig: sigOf(paths),
     testable,
     suppressed: false,
     body: parsed.body ?? "",
@@ -196,6 +202,58 @@ export function listCmd(session?: string): CmdResult {
     entries = entries.filter((e) => ids.has(e.id));
   }
   return ok(entries.length ? entries.map(summarize).join("\n") : "no entries");
+}
+
+export interface RecallOpts {
+  cwd: string;
+  /** Search this project instead of the one in `cwd`. */
+  project?: string;
+  /** Search every project. */
+  all?: boolean;
+  limit?: number;
+  json?: boolean;
+}
+
+/** `sl recall "<question>"`: the notes that best answer it, from this project unless told otherwise. */
+export function recallCmd(query: string, opts: RecallOpts): CmdResult {
+  if (!query.trim()) return fail('usage: sl recall "<question>" [--project <name> | --all] [--limit n] [--json]');
+  const project = opts.all ? undefined : (opts.project ?? projectInfo(opts.cwd).project);
+  const docs = listEntries().filter((e) => !e.suppressed).map(toDoc);
+  const hits = rank(query, docs, { project, limit: opts.limit ?? 5, min: RECALL_MIN });
+  if (opts.json)
+    return ok(JSON.stringify(hits.map((h) => ({ id: h.doc.id, date: h.doc.date, project: h.doc.project, topics: h.doc.topics, question: h.doc.testable, score: Number(h.score.toFixed(2)) })), null, 2));
+  if (!hits.length) return ok(`no notes match${project ? ` in ${project} (add --all to search every project)` : ""}`);
+  return ok(
+    hits
+      .map((h) => `${h.score.toFixed(2)}  ${h.doc.date}  ${h.doc.id}${project ? "" : `  (${h.doc.project})`}
+      [${h.doc.topics.join(", ")}] ${h.doc.testable}`)
+      .join("\n"),
+  );
+}
+
+/** `sl show <id>`: one note in full, and whether the files it describes have changed since. */
+export function showCmd(entryId: string, opts: { cwd: string }): CmdResult {
+  const e = readEntry(entryId);
+  if (!e) return fail(`no entry ${entryId}`);
+  const info = projectInfo(opts.cwd);
+  const fresh = freshness(e, info.project === e.project ? info.root : null);
+  const verdict = {
+    unchanged: "unchanged since capture",
+    changed: "CHANGED since capture — read the current files before relying on this note, and say what is different",
+    missing: "the files are GONE — this note may describe code that no longer exists",
+    unknown: "not checked",
+  }[fresh.status];
+  return ok(
+    [
+      `${e.id}  ·  ${e.date}  ·  ${e.project}  ·  ${e.kind}/${e.level}  ·  ${e.topics.join(", ")}`,
+      `Q: ${e.testable}`,
+      "",
+      e.body.trim(),
+      "",
+      `files: ${e.paths.join(", ") || "(none)"}${e.commit ? `  @ ${e.commit}` : ""}`,
+      `code: ${verdict} (${fresh.detail})`,
+    ].join("\n"),
+  );
 }
 
 export const QUIZ_SIZE = 10;

@@ -25,6 +25,7 @@ describe("entries", () => {
       topics: ["postgres", "job queues"],
       origin: "asked",
       paths: ["a.ts", "b/c.ts"],
+      sig: "0123456789ab",
       testable: 'Why "queue" over cron: what breaks?',
       suppressed: false,
       body: "Because reasons.",

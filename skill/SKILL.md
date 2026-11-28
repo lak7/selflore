@@ -1,7 +1,7 @@
 ---
 name: selflore
 description: Captures "lore" from Claude Code sessions (what the agent did for the developer) and runs a weekly comprehension test on it, so the developer keeps understanding code the agent wrote. Handles /selflore test, /selflore log, /selflore notes, /selflore stats and /selflore focus, and selflore hints that appear in the session context. Capture normally happens automatically in the background; check the session context line "selflore capture=<mode>" before logging anything yourself.
-argument-hint: "test | log | notes | stats | focus"
+argument-hint: "recall <question> | test | log | notes | stats | focus"
 ---
 
 # selflore
@@ -22,6 +22,7 @@ Look at the arguments the skill was invoked with:
 |---|---|
 | `test` | Read [references/test.md](references/test.md) and run the weekly test. With a project or topic after it (`test nebula/v0`, `test react`), run a scoped test as described there. |
 | `log` | Read [references/log.md](references/log.md) and write a manual entry. |
+| `recall <question>`, or the user asks how or why something in their own code works | Read [references/recall.md](references/recall.md) and answer from their notes. |
 | `notes` | Run `{{SL}} notes` (add `--all` or `--project <name>` if the user asks). It opens the notes page in the browser. Reply with one line: that it opened (or the URL it printed), and that the page has List, Graph and Stats views and a **Take test** button for a self-graded test. Don't repeat the entries in chat. |
 | `focus` | Run `{{SL}} focus <arguments>` and show the output verbatim. |
 | `stats` | Run `{{SL}} stats` (add `--project <name>` if the user names one) and show the output verbatim in a code block. Add at most two sentences of interpretation. |

@@ -4,6 +4,8 @@ import { readStdin } from "./hooks/io.js";
 import {
   addEntry,
   finishTest,
+  recallCmd,
+  showCmd,
   focusArgs,
   focusCmd,
   listCmd,
@@ -18,6 +20,9 @@ import {
 const USAGE = `usage: sl <command>
   entry add --session <id>                read entry markdown from stdin and store it (merges near-duplicates)
   entry list [--session <id>]
+  recall "<question>" [--project <name> | --all] [--limit n] [--json]
+                                          the notes that best answer a question (this project unless told otherwise)
+  show <id>                               one note in full, and whether its files changed since it was captured
   quiz-input [--project <name>] [--topic <name>]
                                           JSON of fresh entries + due retests; with a scope, that cluster only (stale included)
   record --entry <id> --grade got|partial|missed --type <question-type>
@@ -44,6 +49,21 @@ async function main(argv: string[]): Promise<CmdResult> {
       if (!session) return { code: 1, out: "missing --session <id> (it is in the session context as selflore session_id=…)" };
       return addEntry(await readStdin(), { session, cwd: process.cwd() });
     }
+    case "recall": {
+      const flags = new Set(["--project", "--limit"]);
+      const text = args.filter((a, i) => !a.startsWith("--") && !flags.has(args[i - 1] ?? "")).join(" ");
+      const limit = Number(flag(args, "limit"));
+      return recallCmd(text, {
+        cwd: process.cwd(),
+        project: flag(args, "project"),
+        all: args.includes("--all"),
+        limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+        json: args.includes("--json"),
+      });
+    }
+    case "show":
+      if (!sub) break;
+      return showCmd(sub, { cwd: process.cwd() });
     case "quiz-input":
       return quizInput(new Date(), { project: flag(args, "project"), topic: flag(args, "topic") ?? flag(args, "skill") });
     case "record": {

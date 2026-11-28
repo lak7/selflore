@@ -84,6 +84,7 @@ export interface Entry {
   topics: string[]; // 1–3: the technology first, then the concept
   origin: Origin;
   paths: string[];
+  sig: string; // fingerprint of the files in `paths` at capture; "" on entries from before it existed
   testable: string;
   suppressed: boolean;
   body: string; // prose + optional fenced snippet
@@ -101,6 +102,7 @@ const FIELD_ORDER: (keyof Omit<Entry, "body">)[] = [
   "topics",
   "origin",
   "paths",
+  "sig",
   "testable",
   "suppressed",
 ];
@@ -257,6 +259,7 @@ function normalize(p: Partial<Entry>, id: string): Entry {
     topics,
     origin: ORIGINS.includes(p.origin as Origin) ? (p.origin as Origin) : inferOrigin(p.kind),
     paths: Array.isArray(p.paths) ? p.paths.map(String) : p.paths ? [String(p.paths)] : [],
+    sig: typeof p.sig === "string" ? p.sig : "",
     testable: String(p.testable ?? ""),
     suppressed: p.suppressed === true,
     body: p.body ?? "",
