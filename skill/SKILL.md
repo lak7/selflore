@@ -1,12 +1,12 @@
 ---
 name: selflore
-description: Captures "lore" from Claude Code sessions (what the agent did for the developer) and runs a weekly comprehension test on it, so the developer keeps understanding code the agent wrote. Handles /selflore test, /selflore log, /selflore notes, /selflore stats and /selflore focus, and selflore hints that appear in the session context. Capture normally happens automatically in the background; check the session context line "selflore capture=<mode>" before logging anything yourself.
+description: Keeps dated notes on what the agent built for the developer and why, so the developer keeps understanding their own code. Use it when the developer asks how or why something in their own codebase works (answer from their notes), for /selflore recall, test, log, notes, stats and focus, and for any "selflore:" line in the session context. Capture normally happens automatically in the background; check the session context line "selflore capture=<mode>" before logging anything yourself.
 argument-hint: "recall <question> | test | log | notes | stats | focus"
 ---
 
 # selflore
 
-selflore captures what you (the agent) did *for* the user, then tests them on it weekly. Getting it wrong is the feature: a miss followed by an immediate explanation is the strongest learning moment.
+selflore keeps notes on what you (the agent) did *for* the user and why. The notes answer the user's questions later, with a date, and the user can ask to be tested on any topic. Nothing is ever due or overdue: never tell the user they are behind, and never suggest a test unless a `selflore:` line in the session context tells you to.
 
 All bookkeeping goes through the data CLI. Never edit `~/.selflore/` files by hand.
 
@@ -20,10 +20,10 @@ Look at the arguments the skill was invoked with:
 
 | Argument | Do this |
 |---|---|
-| `test` | Read [references/test.md](references/test.md) and run the weekly test. With a project or topic after it (`test nebula/v0`, `test react`), run a scoped test as described there. |
+| `test`, with or without something after it (`test`, `test nebula/v0`, `test react`) | Read [references/test.md](references/test.md) and run a short test on what the user named. |
 | `log` | Read [references/log.md](references/log.md) and write a manual entry. |
 | `recall <question>`, or the user asks how or why something in their own code works | Read [references/recall.md](references/recall.md) and answer from their notes. |
-| `notes` | Run `{{SL}} notes` (add `--all` or `--project <name>` if the user asks). It opens the notes page in the browser. Reply with one line: that it opened (or the URL it printed), and that the page has List, Graph and Stats views and a **Take test** button for a self-graded test. Don't repeat the entries in chat. |
+| `notes` | Run `{{SL}} notes` (add `--all` or `--project <name>` if the user asks). It opens the notes page in the browser. Reply with one line: that it opened (or the URL it printed), and that the page has List, Graph and Stats views and a **Test me** button for a self-graded test. Don't repeat the entries in chat. |
 | `focus` | Run `{{SL}} focus <arguments>` and show the output verbatim. |
 | `stats` | Run `{{SL}} stats` (add `--project <name>` if the user names one) and show the output verbatim in a code block. Add at most two sentences of interpretation. |
 | none, or a `selflore:` hint in quiet mode | Capture: follow the rules below and [references/capture.md](references/capture.md). |

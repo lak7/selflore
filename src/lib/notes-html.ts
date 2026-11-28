@@ -22,7 +22,6 @@ export interface NoteCard {
   snippet: string | null;
   snippetLang: string;
   status: EntryStatus;
-  retest_due: string | null;
   last_grade: Grade | null; // most recent answer; null = never tested
   attempts: number;
 }
@@ -59,7 +58,7 @@ export interface NotesData {
   server?: boolean; // served by the local notes server: the in-page test is available
 }
 
-export function toCard(e: Entry, tested: Set<string>, queue: Queue, now = new Date(), history?: Map<string, History>): NoteCard {
+export function toCard(e: Entry, tested: Set<string>, queue: Queue, history?: Map<string, History>): NoteCard {
   const h = history?.get(e.id);
   const { prose, snippet } = splitBody(e.body);
   return {
@@ -77,7 +76,7 @@ export function toCard(e: Entry, tested: Set<string>, queue: Queue, now = new Da
     prose,
     snippet: snippet ? snippet.replace(/\s+$/, "") : null,
     snippetLang: e.body.match(/```([\w+-]+)/)?.[1] ?? "",
-    ...entryStatus(e, tested, queue, now),
+    ...entryStatus(e, tested, queue),
     last_grade: h?.last ?? null,
     attempts: h?.attempts ?? 0,
   };
@@ -95,7 +94,7 @@ export function buildNotesData(now = new Date()): NotesData {
     week_start: weekStart(now),
     rating: config.rating,
     keep_sharp: config.keep_sharp,
-    entries: entries.map((e) => toCard(e, tested, queue, now, history)),
+    entries: entries.map((e) => toCard(e, tested, queue, history)),
     links: computeLinks(entries),
     results: results.map((r) => ({ entry_id: r.entry_id, week: weekOfDate(r.ts), grade: r.grade, is_retest: r.is_retest })),
   };
@@ -172,7 +171,6 @@ header.top { display: flex; align-items: flex-end; justify-content: space-betwee
 .skill { color: var(--muted); background: var(--surface-2); font-weight: 500; }
 .level { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-weight: 500; }
 .level.design { color: var(--decision); border-color: color-mix(in srgb, var(--decision) 35%, transparent); }
-.status.stale { color: var(--faint); font-style: italic; }
 .grade { margin-left: auto; border: 1px solid currentColor; font-weight: 600; }
 .grade.got { color: var(--ok); } .grade.partial { color: var(--warn); } .grade.missed { color: var(--bug); }
 .grade + .status { margin-left: 0; }
@@ -259,7 +257,7 @@ const JS = String.raw`
   var DATA = JSON.parse(document.getElementById("selflore-data").textContent);
   var NOW = new Date();
   var KIND_VAR = { bug: "--bug", decision: "--decision", concept: "--concept", pattern: "--pattern" };
-  var STATUS_LABEL = { untested: "Untested", tested: "Tested", suppressed: "Suppressed", stale: "Stale" };
+  var STATUS_LABEL = { untested: "Untested", tested: "Tested", suppressed: "Suppressed", retest: "To revisit" };
   var LEVEL_LABEL = { detail: "Detail", design: "Design" };
   var GRADE_LABEL = { got: "Got it", partial: "Partial", missed: "Missed" };
   var VIEWS = ["list", "graph", "stats"];
@@ -317,11 +315,7 @@ const JS = String.raw`
     return true;
   }
 
-  function statusText(e) {
-    if (e.status !== "retest") return STATUS_LABEL[e.status];
-    if (e.retest_due && new Date(e.retest_due) <= NOW) return "Retest due";
-    return "Retest " + (e.retest_due ? new Date(e.retest_due).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
-  }
+  function statusText(e) { return STATUS_LABEL[e.status] || e.status; }
 
   function renderNav() {
     var label = document.getElementById("weeklabel");
@@ -332,13 +326,13 @@ const JS = String.raw`
   }
 
   function renderTiles(scope) {
-    var due = scope.filter(function (e) { return e.status === "retest" && e.retest_due && new Date(e.retest_due) <= NOW; }).length;
+    var topics = {};
+    scope.forEach(function (e) { topicsOf(e).forEach(function (t) { topics[t] = true; }); });
     var tiles = [
-      [scope.length, state.all ? "Entries captured" : "Captured this week"],
-      [scope.filter(function (e) { return e.status === "untested"; }).length, "Untested"],
-      [scope.filter(function (e) { return e.status === "retest"; }).length, due ? "In retest queue · " + due + " due" : "In retest queue"],
+      [scope.length, state.all ? "Notes captured" : "Captured this week"],
+      [Object.keys(topics).length, "Topics"],
       [scope.filter(function (e) { return e.status === "tested"; }).length, "Tested & solid"],
-      [scope.filter(function (e) { return e.status === "stale"; }).length, "Stale · untested 3+ weeks"],
+      [scope.filter(function (e) { return e.status === "retest"; }).length, "To revisit"],
     ];
     var el = document.getElementById("tiles"); el.textContent = "";
     tiles.forEach(function (t) { el.appendChild(h("div", { class: "tile" }, h("div", { class: "n", text: String(t[0]) }), h("div", { class: "l", text: t[1] }))); });
@@ -392,7 +386,7 @@ const JS = String.raw`
      chipRow("level", "Level", scope, function (v) { return LEVEL_LABEL[v] || v; }),
      chipRow("skill", "Topic", scope),
      chipRow("kind", "Kind", scope, function (v) { return v.charAt(0).toUpperCase() + v.slice(1); }),
-     chipRow("status", "Status", scope, function (v) { return v === "retest" ? "Retest" : STATUS_LABEL[v]; })]
+     chipRow("status", "Status", scope, function (v) { return STATUS_LABEL[v] || v; })]
       .forEach(function (r) { if (r) el.appendChild(r); }); }
     // A project or topic filter is a cluster: offer a short test on just that.
     var cluster = clusterScope();
@@ -400,7 +394,7 @@ const JS = String.raw`
       var n = clusterCount(cluster);
       el.appendChild(h("div", { class: "selrow" },
         n ? h("button", { class: "btn primary", text: "Test this selection · " + n, onclick: function () { startTest(cluster); } }) : null,
-        h("span", { text: n ? "A short test on " + scopeText(cluster) + ", old untested entries included. It doesn't count as the weekly test."
+        h("span", { text: n ? "A short test on " + scopeText(cluster) + ": what you missed last time first, then what you haven't been asked."
                               : "Nothing to test in " + scopeText(cluster) + " right now." })));
     }
   }
@@ -413,12 +407,12 @@ const JS = String.raw`
     return s;
   }
   function scopeText(s) { return [s.project, s.skill].filter(Boolean).join(" · "); }
-  // Mirrors the server's cluster pool: untested (stale included) plus retests that are due, capped at a test's length.
+  // Mirrors the server's cluster pool: untested plus anything to revisit, capped at a test's length.
   function clusterCount(s) {
     return Math.min(10, DATA.entries.filter(function (e) {
       if (s.project && e.project !== s.project) return false;
       if (s.skill && topicsOf(e).indexOf(s.skill) < 0) return false;
-      return e.status === "untested" || e.status === "stale" || (e.status === "retest" && e.retest_due && new Date(e.retest_due) <= NOW);
+      return e.status === "untested" || e.status === "retest";
     }).length);
   }
 
@@ -649,7 +643,7 @@ const JS = String.raw`
     return "/api/quiz" + (q.length ? "?" + q.join("&") : "");
   }
 
-  // scope = { project, skill } runs a cluster test; no scope is the weekly test.
+  // scope = { project, skill } runs a cluster test; no scope is a general one across everything recent.
   function startTest(scope) {
     var btn = document.getElementById("testbtn");
     btn.disabled = true;
@@ -751,7 +745,7 @@ const JS = String.raw`
     var box = h("div", { class: "card summary" });
     if (!test.questions.length) {
       box.appendChild(h("div", { class: "q", text: "Nothing to test right now" }));
-      box.appendChild(h("p", { text: test.scope ? "Nothing in " + scopeText(test.scope) + " is waiting to be tested." : "No retests are due and there are no fresh entries. Keep working; new lore shows up here. Older untested entries can still be tested: filter to a project or skill, or pick a cluster in the graph." }));
+      box.appendChild(h("p", { text: test.scope ? "Nothing in " + scopeText(test.scope) + " is waiting to be tested." : "Everything has been asked and nothing is waiting to be revisited. Keep working; new notes show up here." }));
     } else {
       box.appendChild(h("div", { class: "q", text: left ? "Test paused" : "Test done" }));
       var tiles = h("div", { class: "tiles" });
@@ -761,19 +755,15 @@ const JS = String.raw`
       box.appendChild(tiles);
       var notes = [];
       var retestPass = r.filter(function (x) { return x.q.retest && x.grade === "got"; }).length;
-      if (retestPass) notes.push(retestPass + " retest" + (retestPass === 1 ? "" : "s") + " passed.");
+      if (retestPass) notes.push(retestPass + " you had missed before, now right.");
       if (r.length) notes.push("Every answer is already saved.");
-      if (test.scope && r.length) notes.push("This was a cluster test, so the weekly test is still open.");
       if (left) notes.push(left + " question" + (left === 1 ? "" : "s") + " not answered; " + (left === 1 ? "it stays" : "they stay") + " in the pool for next time.");
       if (test.skipped) notes.push(test.skipped + " skipped (not recorded).");
       if (test.unfair) notes.push(test.unfair + " marked unfair and removed from future tests.");
-      var dues = r.filter(function (x) { return x.grade !== "got"; }).map(function (x) {
-        var m = x.message.match(/next retest (\d{4}-\d{2}-\d{2})/);
-        return m ? x.q.testable + " → retest " + fmt(m[1], { month: "short", day: "numeric" }) : null;
-      }).filter(Boolean);
+      var dues = r.filter(function (x) { return x.grade !== "got"; }).map(function (x) { return x.q.testable; });
       box.appendChild(paras(notes.join(" ")));
       if (dues.length) {
-        box.appendChild(h("div", { class: "label", text: "Coming back" }));
+        box.appendChild(h("div", { class: "label", text: "Asked first next time you test this area" }));
         var ul = h("ul"); dues.forEach(function (d) { ul.appendChild(h("li", { text: d })); }); box.appendChild(ul);
       }
     }
@@ -791,7 +781,7 @@ const JS = String.raw`
     tb.onclick = function () { startTest(null); };
     api("GET", "/api/quiz").then(function (j) {
       var n = (j.questions || []).length;
-      tb.textContent = n ? "Take test · " + n : "Take test";
+      tb.textContent = n ? "Test me · " + n : "Test me";
     }, function () {});
   }
 
@@ -852,7 +842,7 @@ export function renderNotesHtml(data: NotesData): string {
       <button id="next" aria-label="Next week">›</button>
       <button id="alltime" class="alltime" aria-pressed="false">All time</button>
     </nav>
-    <button id="testbtn" class="testbtn" hidden>Take test</button>
+    <button id="testbtn" class="testbtn" hidden title="Up to 10 questions: what you missed last time, then your newest notes">Test me</button>
   </header>
   <div id="notesview">
   <section class="tiles" id="tiles" aria-label="Summary"></section>
@@ -884,8 +874,6 @@ export function renderNotesHtml(data: NotesData): string {
         <span><i class="half" style="--c: var(--m-partial)"></i>Partial</span>
         <span><i class="diamond" style="--c: var(--m-missed)"></i>Missed</span>
         <span><i class="small" style="--c: var(--m-untested)"></i>Untested</span>
-        <span><i class="hollow" style="--c: var(--faint)"></i>Stale</span>
-        <span><i class="ring" style="--c: var(--text)"></i>Retest due</span>
       </div>
     </div>
     <div class="gwrap" id="gwrap">

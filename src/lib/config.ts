@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { readJson, writeJson } from "./fsutil.js";
 import { paths } from "./paths.js";
 
@@ -7,6 +8,7 @@ export type FocusMode = "details" | "design" | "mixed";
 export type Balance = "design" | "balanced" | "details";
 export type CaptureMode = "background" | "quiet" | "off";
 export type CaptureModel = "session" | "sonnet" | "haiku";
+export type Cadence = "off" | "weekly";
 
 export interface Focus {
   mode: FocusMode;
@@ -21,8 +23,9 @@ export interface Config {
   projects: Record<string, Partial<Focus>>; // per-project focus overrides, keyed by projectName()
   capture: CaptureMode;
   capture_model: CaptureModel;
-  nudge: boolean;
-  cadence: "weekly";
+  nudge: boolean; // weekly cadence only: remind when the test is overdue
+  cadence: Cadence; // "off" (default): tests happen only when the user asks for one
+  offers: boolean; // may selflore offer a short check after a re-ask or a repeated struggle
   last_test_at: string | null; // ISO timestamp
 }
 
@@ -31,6 +34,7 @@ export const FOCUS_MODES: FocusMode[] = ["details", "design", "mixed"];
 export const BALANCES: Balance[] = ["design", "balanced", "details"];
 export const CAPTURE_MODES: CaptureMode[] = ["background", "quiet", "off"];
 export const CAPTURE_MODELS: CaptureModel[] = ["session", "sonnet", "haiku"];
+export const CADENCES: Cadence[] = ["off", "weekly"];
 
 export const DEFAULT_CONFIG: Config = {
   rating: 5,
@@ -41,15 +45,22 @@ export const DEFAULT_CONFIG: Config = {
   capture: "background",
   capture_model: "session",
   nudge: true,
-  cadence: "weekly",
+  cadence: "off",
+  offers: true,
   last_test_at: null,
 };
 
 const pick = <T extends string>(v: unknown, allowed: T[], fallback: T): T =>
   allowed.includes(v as T) ? (v as T) : fallback;
 
-/** Fill in new fields and convert old ones (v0.2's max_entries_per_session → capture_intensity). */
-export function migrateConfig(raw: Record<string, unknown>): Config {
+/**
+ * Fill in new fields and convert old ones (v0.2's max_entries_per_session → capture_intensity).
+ * A config without `offers` is from before v1, when the weekly test was the default for everyone:
+ * it keeps the weekly cadence only if the user actually took tests (`answers` > 1).
+ */
+export function migrateConfig(raw: Record<string, unknown>, answers = 0): Config {
+  const legacy = !("offers" in raw);
+  const cadence: Cadence = legacy ? (raw.cadence === "weekly" && answers > 1 ? "weekly" : "off") : pick(raw.cadence, CADENCES, DEFAULT_CONFIG.cadence);
   const legacyCap = typeof raw.max_entries_per_session === "number" ? raw.max_entries_per_session : null;
   const intensityFromCap: Intensity | null =
     legacyCap === null ? null : legacyCap <= 3 ? "light" : legacyCap <= 5 ? "normal" : "thorough";
@@ -74,11 +85,22 @@ export function migrateConfig(raw: Record<string, unknown>): Config {
     projects,
     capture: pick(raw.capture, CAPTURE_MODES, DEFAULT_CONFIG.capture),
     capture_model: pick(raw.capture_model, CAPTURE_MODELS, DEFAULT_CONFIG.capture_model),
+    cadence,
+    offers: raw.offers !== false,
   };
 }
 
+function answerCount(): number {
+  try {
+    return fs.readFileSync(paths.results(), "utf8").split("\n").filter((l) => l.trim()).length;
+  } catch {
+    return 0;
+  }
+}
+
 export function readConfig(): Config {
-  return migrateConfig(readJson<Record<string, unknown>>(paths.config(), {}));
+  const raw = readJson<Record<string, unknown>>(paths.config(), {});
+  return migrateConfig(raw, "offers" in raw ? 0 : answerCount());
 }
 
 export function configExists(): boolean {

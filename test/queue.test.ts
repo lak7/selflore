@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyGrade, dueItems, type Queue } from "../src/lib/queue.js";
+import { applyGrade, queuedItems, type Queue } from "../src/lib/queue.js";
 
 const DAY = 86_400_000;
 const t0 = new Date("2026-10-01T10:00:00Z");
@@ -36,10 +36,9 @@ describe("retest queue", () => {
     expect(q.a.added_at).toBe(t0.toISOString());
   });
 
-  it("dueItems returns only items whose next date has passed", () => {
-    const q = applyGrade(applyGrade({}, "a", "missed", t0), "b", "missed", at(3));
-    expect(dueItems(q, at(6)).map((i) => i.entry_id)).toEqual([]);
-    expect(dueItems(q, at(7)).map((i) => i.entry_id)).toEqual(["a"]);
-    expect(dueItems(q, at(10)).map((i) => i.entry_id)).toEqual(["a", "b"]);
+  it("queuedItems returns everything waiting, longest-waiting first, whatever the dates say", () => {
+    const q = applyGrade(applyGrade({}, "b", "missed", at(3)), "a", "missed", t0);
+    expect(queuedItems(q).map((i) => i.entry_id)).toEqual(["a", "b"]);
+    expect(queuedItems({})).toEqual([]);
   });
 });

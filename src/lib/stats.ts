@@ -45,8 +45,7 @@ export interface Stats {
   retest: Rate;
   by_skill: Record<string, Rate>;
   by_project: Record<string, Rate>;
-  backlog: number;
-  overdue: number;
+  backlog: number; // missed or partly right, waiting to come back
   self_graded: number;
   rating: number;
   observed: number | null; // overall pass rate, 0–1
@@ -64,7 +63,7 @@ function groupRate(results: Result[], key: (r: Result) => string): Record<string
 }
 
 /** The numbers behind `selflore stats`. Weeks are local Mondays, the same weeks the notes page shows. */
-export function computeStats({ entries, results, queue, rating, project, now = new Date() }: StatsInput): Stats {
+export function computeStats({ entries, results, queue, rating, project }: StatsInput): Stats {
   // A result follows its entry's current primary topic, so answers recorded before a re-tag aren't stranded under the old name.
   const topicOf = new Map(entries.map((e) => [e.id, e.skill]));
   results = results.map((r) => ({ ...r, skill: topicOf.get(r.entry_id) || normalizeSkill(r.skill) }));
@@ -105,7 +104,6 @@ export function computeStats({ entries, results, queue, rating, project, now = n
     by_skill: groupRate(results, (r) => r.skill),
     by_project: groupRate(results, (r) => r.project),
     backlog: backlog.length,
-    overdue: backlog.filter((q) => q.due[0] && new Date(q.due[0]).getTime() <= now.getTime()).length,
     self_graded: results.filter((r) => r.source === "web").length,
     rating,
     observed: overall.total ? overall.pass / overall.total : null,
@@ -136,7 +134,7 @@ export function renderStats(input: StatsInput): string {
     `design pass            ${p(s.design)}`,
     `first-attempt pass     ${p(s.first)}`,
     `retest pass            ${p(s.retest)}`,
-    `retest backlog         ${s.backlog} queued, ${s.overdue} due now`,
+    `to revisit             ${s.backlog} (missed or partly right; asked first next time)`,
     ...(s.self_graded ? [`self-graded (web)      ${s.self_graded} of ${s.overall.total} answers`] : []),
     `self-rating            ${s.rating}/10 (≈${s.rating * 10}%) vs observed ${s.observed === null ? "–" : `${Math.round(s.observed * 100)}%`}`,
   ];

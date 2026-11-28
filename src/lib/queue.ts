@@ -50,10 +50,12 @@ export function applyGrade(queue: Queue, entryId: string, grade: Grade, now: Dat
   return next;
 }
 
-export function dueItems(queue: Queue, now: Date): QueueItem[] {
-  return Object.values(queue)
-    .filter((q) => q.due.length > 0 && new Date(q.due[0]).getTime() <= now.getTime())
-    .sort((a, b) => a.due[0].localeCompare(b.due[0]));
+/**
+ * Everything waiting to be revisited, longest-waiting first. The dates in `due` are no longer a
+ * schedule: a missed question simply comes back first the next time its area is tested.
+ */
+export function queuedItems(queue: Queue): QueueItem[] {
+  return Object.values(queue).sort((a, b) => a.added_at.localeCompare(b.added_at) || a.entry_id.localeCompare(b.entry_id));
 }
 
 export function readQueue(): Queue {

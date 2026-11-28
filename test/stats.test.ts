@@ -13,7 +13,10 @@ const entry = (id: string, date: string, skill: string, project = "acme"): Entry
   kind: "bug",
   level: "detail",
   skill,
+  topics: [skill],
+  origin: "write",
   paths: [],
+  sig: "",
   testable: "q?",
   suppressed: false,
   body: "b",
@@ -50,7 +53,6 @@ describe("stats", () => {
       ],
       queue: { b: { entry_id: "b", due: ["2026-10-23T00:00:00Z"], streak: 1, added_at: "" } },
       rating: 5,
-      now: new Date("2026-10-10T00:00:00Z"),
     });
     expect(s.skills).toEqual(["debugging", "react"]);
     expect(s.overall).toEqual({ pass: 2, total: 3 });
@@ -59,7 +61,7 @@ describe("stats", () => {
     expect(s.first).toEqual({ pass: 1, total: 2 });
     expect(s.retest).toEqual({ pass: 1, total: 1 });
     expect(s.weeks.map((w) => [w.week, w.entries, w.total])).toEqual([["2026-09-28", 2, 2], ["2026-10-05", 0, 1]]);
-    expect([s.backlog, s.overdue]).toEqual([1, 0]);
+    expect(s.backlog).toBe(1);
   });
 
   it("renders weekly rows, per-skill pass rates and the rating gap", () => {
@@ -73,11 +75,14 @@ describe("stats", () => {
       queue: { b: { entry_id: "b", due: ["2026-10-23T00:00:00Z"], streak: 1, added_at: "" } },
       rating: 8,
     });
+    // Topic columns are the tested topics, most answered first: architecture (2), debugging (1).
+    expect(out).toMatch(/pass:architecture\s+pass:debugging/);
     expect(out).toMatch(/2026-09-28\s+2\s+2\s+50%\s+0%\s+100%/);
     expect(out).toMatch(/2026-10-05\s+1\s+1\s+100%\s+100%\s+–/);
     expect(out).toMatch(/first-attempt pass\s+50%/);
     expect(out).toMatch(/retest pass\s+100%/);
-    expect(out).toMatch(/retest backlog\s+1 queued/);
+    expect(out).toMatch(/to revisit\s+1 /);
+    expect(out).not.toMatch(/due|overdue|backlog/);
     expect(out).toMatch(/self-rating\s+8\/10 \(≈80%\) vs observed 67%/);
   });
 

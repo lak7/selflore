@@ -50,15 +50,16 @@ describe("skill names", () => {
 describe("cluster tests", () => {
   useTempHomes();
 
-  it("a scope narrows the pool to that project or skill and brings stale entries back", () => {
+  it("nothing goes stale, and a scope narrows the pool to that project or topic", () => {
     add("alpha", { project: "acme/api" });
     add("bravo", { project: "acme/api", date: old });
     add("charlie", { project: "acme/web", skill: "react" });
     add("delta", { project: "acme/web", skill: "react", date: old });
 
-    // The weekly test leaves the stale ones out.
-    expect(buildWebQuiz(now).map((q) => q.testable).sort()).toEqual(["Why does alpha matter?", "Why does charlie matter?"]);
-    expect(JSON.parse(quizInput(now).out).stale_count).toBe(2);
+    // Two of these are months old. They are still there to be asked.
+    expect(buildWebQuiz(now)).toHaveLength(4);
+    expect(JSON.parse(quizInput(now).out)).toMatchObject({ fresh_total: 4, retests_total: 0 });
+    expect(quizInput(now).out).not.toContain("stale");
 
     expect(buildWebQuiz(now, { project: "acme/api" }).map((q) => q.testable).sort()).toEqual(["Why does alpha matter?", "Why does bravo matter?"]);
     expect(buildWebQuiz(now, { skill: "React" }).map((q) => q.testable).sort()).toEqual(["Why does charlie matter?", "Why does delta matter?"]);
@@ -66,7 +67,7 @@ describe("cluster tests", () => {
 
     const scoped = JSON.parse(quizInput(now, { project: "acme/web" }).out);
     expect(scoped.fresh).toHaveLength(2);
-    expect(scoped.stale_count).toBe(0);
+    expect(scoped.fresh_total).toBe(2);
   });
 
   it("serves a scoped quiz, and a scoped answer does not count as the weekly test", () => {

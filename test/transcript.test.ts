@@ -59,9 +59,11 @@ describe("session start nudge", () => {
     expect(testOverdue({ ...DEFAULT_CONFIG, last_test_at: "2026-10-01T00:00:00Z" }, "2026-09-01", now)).toBe(true);
   });
 
-  it("always injects the session id, adds the nudge only when enabled", () => {
-    expect(sessionStartContext("abc", DEFAULT_CONFIG, "2026-10-01", now)).toMatch(/session_id=abc\nselflore capture=background.*\nselflore: weekly test overdue/);
-    expect(sessionStartContext("abc", { ...DEFAULT_CONFIG, nudge: false }, "2026-10-01", now)).not.toMatch(/overdue/);
+  it("always injects the session id; nothing is overdue unless the user opted into a weekly test", () => {
+    const weekly = { ...DEFAULT_CONFIG, cadence: "weekly" as const };
+    expect(sessionStartContext("abc", DEFAULT_CONFIG, "2026-10-01", now)).toMatch(/^selflore session_id=abc\nselflore capture=background[^\n]*$/);
+    expect(sessionStartContext("abc", weekly, "2026-10-01", now)).toMatch(/session_id=abc\nselflore capture=background.*\nselflore: weekly test overdue/);
+    expect(sessionStartContext("abc", { ...weekly, nudge: false }, "2026-10-01", now)).not.toMatch(/overdue/);
     expect(sessionStartContext("abc", { ...DEFAULT_CONFIG, capture: "quiet" }, null, now)).toMatch(/capture=quiet/);
   });
 });

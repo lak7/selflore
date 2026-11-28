@@ -42,12 +42,12 @@ describe("web test", () => {
     expect(quiz[1].snippet).toContain("insertIgnore");
   });
 
-  it("never pads, and leaves out suppressed and stale entries", () => {
+  it("never pads, leaves out suppressed entries, and asks the newest first", () => {
     const a = add("alpha");
     add("bravo");
     add("charlie", "bug", "debugging", new Date("2026-08-01T10:00:00Z"));
     suppressCmd(a);
-    expect(buildWebQuiz(now).map((q) => q.testable)).toEqual(["Why does bravo matter?"]);
+    expect(buildWebQuiz(now).map((q) => q.testable)).toEqual(["Why does bravo matter?", "Why does charlie matter?"]);
   });
 
   it("answering part of a test leaves only the rest; skipped questions stay", () => {
@@ -68,7 +68,7 @@ describe("web test", () => {
     const id = add("alpha");
     const r = handle(req({ method: "POST", url: "/api/answer", body: JSON.stringify({ entry_id: id, grade: "missed", answer: "  no idea  " }) }), opts);
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body).message).toMatch(/next retest 2026-10-08/);
+    expect(JSON.parse(r.body).message).toMatch(/comes back first the next time/);
     expect(readResults()[0]).toMatchObject({ entry_id: id, grade: "missed", source: "web", answer: "no idea", question_type: "recall" });
     expect(readQueue()[id].due.map((d) => d.slice(0, 10))).toEqual(["2026-10-08", "2026-10-22"]);
     expect(statsCmd().out).toContain("self-graded (web)      1 of 1 answers");
@@ -98,7 +98,7 @@ describe("web test", () => {
   it("keeps quiz-input JSON as the skill expects", () => {
     add("alpha");
     const quiz = JSON.parse(quizInput(now).out);
-    expect(Object.keys(quiz)).toEqual(["now", "config", "target_questions", "target_split", "stale_count", "retests", "fresh"]);
+    expect(Object.keys(quiz)).toEqual(["now", "config", "target_questions", "target_split", "retests_total", "fresh_total", "retests", "fresh"]);
     expect(quiz.fresh[0].focus).toBe("mixed");
   });
 });

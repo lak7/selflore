@@ -20,7 +20,8 @@ export function sessionStartContext(sessionId: string | undefined, config: Confi
   const lines: string[] = [];
   if (sessionId) lines.push(`selflore session_id=${sessionId}`);
   lines.push(CAPTURE_LINE[config.capture]);
-  if (config.nudge && testOverdue(config, oldestEntryDate, now))
+  // Only for people who opted into a weekly test; by default nothing is ever overdue.
+  if (config.cadence === "weekly" && config.nudge && testOverdue(config, oldestEntryDate, now))
     lines.push("selflore: weekly test overdue — mention once that the user can run /selflore test (~20 min).");
   return lines.join("\n");
 }

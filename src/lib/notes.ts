@@ -36,30 +36,19 @@ export interface NotesInput {
   project?: string;
 }
 
-export type EntryStatus = "suppressed" | "retest" | "tested" | "untested" | "stale";
+/** "retest" = missed or partly right last time: it comes back first the next time that area is tested. Nothing is ever due. */
+export type EntryStatus = "suppressed" | "retest" | "tested" | "untested";
 
-/** Untested entries older than this leave the quiz pool (they stay visible in notes as "stale"). */
-export const STALE_AFTER_DAYS = 21;
-
-export function staleBefore(now: Date): string {
-  return localDate(new Date(now.getTime() - STALE_AFTER_DAYS * 86_400_000));
+export function entryStatus(e: Entry, tested: Set<string>, queue: Queue): { status: EntryStatus } {
+  if (e.suppressed) return { status: "suppressed" };
+  if (queue[e.id]) return { status: "retest" };
+  if (tested.has(e.id)) return { status: "tested" };
+  return { status: "untested" };
 }
 
-export function entryStatus(
-  e: Entry,
-  tested: Set<string>,
-  queue: Queue,
-  now = new Date(),
-): { status: EntryStatus; retest_due: string | null } {
-  if (e.suppressed) return { status: "suppressed", retest_due: null };
-  if (queue[e.id]) return { status: "retest", retest_due: queue[e.id].due[0] ?? null };
-  if (tested.has(e.id)) return { status: "tested", retest_due: null };
-  return { status: e.date < staleBefore(now) ? "stale" : "untested", retest_due: null };
-}
-
-function status(e: Entry, tested: Set<string>, queue: Queue, now: Date): string {
-  const s = entryStatus(e, tested, queue, now);
-  return s.status === "retest" ? `retest ${s.retest_due?.slice(0, 10) ?? ""}`.trim() : s.status;
+function status(e: Entry, tested: Set<string>, queue: Queue): string {
+  const s = entryStatus(e, tested, queue).status;
+  return s === "retest" ? "to revisit" : s;
 }
 
 /** Plain-text list of captured entries, grouped by day. Defaults to the current week. */
@@ -81,7 +70,7 @@ export function renderNotes({ entries, tested, queue, now, all, project }: Notes
     }
     const { prose, snippet } = splitBody(e.body);
     const where = [e.project, e.paths.join(", ")].filter(Boolean).join(" · ");
-    out.push(`  • [${e.kind} · ${e.level} · ${e.skill}] ${where}  (${status(e, tested, queue, now)})`);
+    out.push(`  • [${e.kind} · ${e.level} · ${e.topics.join(", ")}] ${where}  (${status(e, tested, queue)})`);
     out.push(`    Q: ${e.testable}`);
     for (const line of prose.split("\n")) if (line.trim()) out.push(`    ${line.trim()}`);
     if (snippet) {

@@ -31,7 +31,7 @@ describe("notes page", () => {
     const byId = Object.fromEntries(data.entries.map((c) => [c.id, c]));
     expect(byId["2026-10-03-untested-one"].status).toBe("untested");
     expect(byId["2026-10-03-queued-one"].status).toBe("retest");
-    expect(byId["2026-10-03-queued-one"].retest_due).toMatch(/^2026-10-10/);
+    expect(byId["2026-10-03-queued-one"]).not.toHaveProperty("retest_due");
     expect(byId["2026-10-03-tested-one"].status).toBe("tested");
     expect(byId["2026-10-03-hidden-one"].status).toBe("suppressed");
 

@@ -24,7 +24,7 @@ const USAGE = `usage: sl <command>
                                           the notes that best answer a question (this project unless told otherwise)
   show <id>                               one note in full, and whether its files changed since it was captured
   quiz-input [--project <name>] [--topic <name>]
-                                          JSON of fresh entries + due retests; with a scope, that cluster only (stale included)
+                                          JSON of what was missed last time + untested entries; with a scope, that cluster only
   record --entry <id> --grade got|partial|missed --type <question-type>
   suppress <id>                           flag an entry as unfair; never test it again
   finish-test

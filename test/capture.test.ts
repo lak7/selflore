@@ -70,13 +70,13 @@ describe("focus command and quiz", () => {
     expect(targetSplit([e("a/details"), e("x/y")], c)).toEqual({ design: 4, detail: 6 });
   });
 
-  it("leaves entries untested for 3+ weeks out of the quiz pool", () => {
+  it("keeps old untested entries in the quiz pool, newest first", () => {
     writeConfig(DEFAULT_CONFIG);
     addEntry(sample("Old lore about retries?").replace("---\nkind", "---\ndate: 2026-09-01\nkind"), { session: "s", cwd });
     addEntry(sample("New lore about caching?").replace("---\nkind", "---\ndate: 2026-10-05\nkind"), { session: "s", cwd });
     const quiz = JSON.parse(quizInput(new Date("2026-10-09T12:00:00Z")).out);
-    expect(quiz.fresh.map((x: Entry) => x.testable)).toEqual(["New lore about caching?"]);
-    expect(quiz.stale_count).toBe(1);
+    expect(quiz.fresh.map((x: Entry) => x.testable)).toEqual(["New lore about caching?", "Old lore about retries?"]);
+    expect(quiz.fresh_total).toBe(2);
     expect(quiz.target_split).toEqual({ design: 5, detail: 5 });
   });
 });

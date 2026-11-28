@@ -123,14 +123,26 @@ async function ask(existing: Config, reinstall: boolean): Promise<Config> {
     );
   }
 
-  const nudge = bail(
-    await p.select({
-      message: "How pushy should selflore be?",
+  const weekly = bail(
+    await p.select<"off" | "quiet" | "nudge">({
+      message: "Do you also want a weekly test?",
       options: [
-        { value: false, label: "Quiz only" },
-        { value: true, label: "Quiz + a nudge when a test is overdue" },
+        { value: "off", label: "No", hint: "recommended; selflore answers from your notes, and you test yourself only when you ask" },
+        { value: "quiet", label: "Yes", hint: "about 10 questions once a week, when you run /selflore test" },
+        { value: "nudge", label: "Yes, and remind me", hint: "also a one-line reminder when the week's test is overdue" },
       ],
-      initialValue: existing.nudge,
+      initialValue: existing.cadence === "weekly" ? (existing.nudge ? "nudge" : "quiet") : "off",
+    }),
+  );
+
+  const offers = bail(
+    await p.select({
+      message: "May selflore offer a 2-minute check when you ask about the same thing twice, or the same code keeps breaking?",
+      options: [
+        { value: true, label: "Yes", hint: "at most one offer per session, and never twice about the same area in a month" },
+        { value: false, label: "No", hint: "never offer anything; just answer from my notes" },
+      ],
+      initialValue: existing.offers,
     }),
   );
 
@@ -142,7 +154,9 @@ async function ask(existing: Config, reinstall: boolean): Promise<Config> {
     focus: { mode, balance },
     capture,
     capture_model,
-    nudge,
+    cadence: weekly === "off" ? "off" : "weekly",
+    nudge: weekly === "nudge",
+    offers,
   };
 }
 
@@ -157,7 +171,7 @@ export async function init(opts: { yes: boolean }): Promise<void> {
     return;
   }
 
-  p.intro("selflore — own what your agent builds");
+  p.intro("selflore — your agent wrote it, selflore remembers why");
   if (reinstall) p.log.info("Existing config found; your previous answers are pre-filled. Data is kept.");
   const config = await ask(existing, reinstall);
   writeConfig(config);
@@ -170,10 +184,11 @@ export async function init(opts: { yes: boolean }): Promise<void> {
       "",
       "Work normally. selflore never interrupts; lore is captured as you go.",
       "Per-project focus: run `selflore focus details --project` inside a repo.",
-      "Once a week, run /selflore test (~20 min). /selflore stats shows the trend.",
+      "Ask Claude how or why something in your code works: it answers from your notes.",
+      "Nothing is ever due. /selflore test <anything> quizzes you on a topic when you want it.",
       "Restart any open Claude Code sessions to pick up the skill and hooks.",
     ].join("\n"),
     "Installed",
   );
-  p.outro("Getting it wrong is the feature.");
+  p.outro("Your agent wrote it. selflore remembers why.");
 }

@@ -80,10 +80,9 @@ function selfloreGraph(opts) {
     ["--bg", "--surface", "--text", "--muted", "--faint", "--border", "--accent", "--m-got", "--m-partial", "--m-missed", "--m-untested"].forEach(function (v) { colors[v] = cssVar(v) || "#888"; });
   }
 
-  // What an entry dot shows: the last grade if there is one, else untested or stale.
-  function mastery(e) { return e.last_grade || (e.status === "stale" ? "stale" : "untested"); }
-  var MASTERY_VAR = { got: "--m-got", partial: "--m-partial", missed: "--m-missed", untested: "--m-untested", stale: "--faint" };
-  function retestDue(e) { return e.status === "retest" && e.retest_due && new Date(e.retest_due) <= opts.now; }
+  // What an entry dot shows: the last grade if there is one, else untested.
+  function mastery(e) { return e.last_grade || "untested"; }
+  var MASTERY_VAR = { got: "--m-got", partial: "--m-partial", missed: "--m-missed", untested: "--m-untested" };
 
   function hubRadius(n) { return 6 + Math.min(13, Math.sqrt(n) * 2); }
 
@@ -158,7 +157,7 @@ function selfloreGraph(opts) {
 
   function tallyHubs() {
     hubs.forEach(function (hub) {
-      var c = { got: 0, partial: 0, missed: 0, untested: 0, stale: 0 };
+      var c = { got: 0, partial: 0, missed: 0, untested: 0 };
       hub.leaves.forEach(function (n) { c[mastery(n.e)]++; });
       hub.counts = c;
       hub.graded = c.got + c.partial + c.missed;
@@ -276,18 +275,17 @@ function selfloreGraph(opts) {
       if (n.type === "entry") {
         var m = mastery(n.e), c = colors[MASTERY_VAR[m]];
         // Shape repeats what colour says, so the map still reads without colour vision:
-        // got = disc, partial = half disc, missed = diamond, untested = small disc, stale = hollow.
+        // got = disc, partial = half disc, missed = diamond, untested = small disc.
         if (m === "untested") r *= 0.82;
         ctx.beginPath();
         if (m === "missed") { var q = r * 1.25; ctx.moveTo(x, y - q); ctx.lineTo(x + q, y); ctx.lineTo(x, y + q); ctx.lineTo(x - q, y); ctx.closePath(); }
         else ctx.arc(x, y, r, 0, Math.PI * 2);
-        if (m === "stale" || m === "partial") {
+        if (m === "partial") {
           ctx.fillStyle = colors["--surface"]; ctx.fill();
-          if (m === "partial") { ctx.save(); ctx.clip(); ctx.fillStyle = c; ctx.fillRect(x - r, y - r, r, r * 2); ctx.restore(); }
+          ctx.save(); ctx.clip(); ctx.fillStyle = c; ctx.fillRect(x - r, y - r, r, r * 2); ctx.restore();
           ctx.lineWidth = 1.6; ctx.strokeStyle = c; ctx.stroke();
         } else { ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--surface"]; ctx.stroke(); }
-        if (retestDue(n.e)) { ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.lineWidth = 1.2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
-        if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + (retestDue(n.e) ? 6.5 : 3.5), 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
+        if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
       } else {
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = n.type === "root" ? colors["--text"] : colors["--surface"]; ctx.fill();
@@ -434,7 +432,7 @@ function selfloreGraph(opts) {
     return h("div", { class: "phead" }, h("h3", { text: title }), h("button", { class: "btn quiet", "aria-label": "Close", text: "✕", onclick: closePanel }));
   }
   function swatch(m) {
-    var i = h("i", { class: { stale: "hollow", partial: "half", missed: "diamond", untested: "small" }[m] || "" });
+    var i = h("i", { class: { partial: "half", missed: "diamond", untested: "small" }[m] || "" });
     i.style.setProperty("--c", "var(" + MASTERY_VAR[m] + ")");
     return i;
   }
@@ -455,7 +453,7 @@ function selfloreGraph(opts) {
       panel.appendChild(head(n.label));
       panel.appendChild(h("p", { class: "sub", text: total + (total === 1 ? " entry" : " entries") + (n.graded ? " · " + Math.round((c.got / n.graded) * 100) + "% of " + n.graded + " tested passed" : " · none tested yet") }));
       var dl = h("dl", { class: "counts" });
-      [["got", "Got it"], ["partial", "Partial"], ["missed", "Missed"], ["untested", "Untested"], ["stale", "Stale (untested 3+ weeks)"]].forEach(function (row) {
+      [["got", "Got it"], ["partial", "Partial"], ["missed", "Missed"], ["untested", "Untested"]].forEach(function (row) {
         dl.appendChild(h("dt", null, swatch(row[0]), row[1]));
         dl.appendChild(h("dd", { text: String(c[row[0]]) }));
       });
@@ -466,7 +464,7 @@ function selfloreGraph(opts) {
       if (due) actions.appendChild(h("button", { class: "btn primary", text: "Test this cluster · " + due, onclick: function () { opts.onTest(scope); } }));
       actions.appendChild(h("button", { class: "btn", text: "Show in list", onclick: function () { opts.onFilter(group, n.key); } }));
       panel.appendChild(actions);
-      if (scope && opts.canTest && !due) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything is passed or waiting for its retest date." }));
+      if (scope && opts.canTest && !due) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything has been asked and passed." }));
     }
     // Keep the selected node in the part of the canvas the panel doesn't cover.
     var free = width - panel.offsetWidth - 24;

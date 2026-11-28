@@ -31,7 +31,7 @@ import {
   type Entry,
   type Origin,
 } from "./entries.js";
-import { applyGrade, dueItems, readQueue, writeQueue, type Grade } from "./queue.js";
+import { applyGrade, queuedItems, readQueue, writeQueue, type Grade } from "./queue.js";
 import { fileSig, freshness, rank, RECALL_MIN, toDoc } from "./recall.js";
 import {
   appendResult,
@@ -44,7 +44,7 @@ import {
 } from "./results.js";
 import { readSession, writeSession } from "./session.js";
 import fs from "node:fs";
-import { renderNotes, staleBefore } from "./notes.js";
+import { renderNotes } from "./notes.js";
 import { buildNotesData, renderNotesHtml } from "./notes-html.js";
 import { openInBrowser } from "./open.js";
 import { paths } from "./paths.js";
@@ -270,7 +270,7 @@ export function targetSplit(entries: Entry[], config = readConfig()): { design: 
 }
 
 type PoolEntry = Entry & { focus: FocusMode };
-type RetestEntry = PoolEntry & { retest: { streak: number; due: string } };
+type RetestEntry = PoolEntry & { retest: { streak: number } };
 
 /** A cluster to test on its own: one project, one topic, or both. (`skill` is the older name for `topic`.) */
 export interface QuizScope {
@@ -289,46 +289,49 @@ export function isScoped(scope?: QuizScope): boolean {
 
 export interface QuizPool {
   now: string;
-  config: { rating: number; keep_sharp: string[]; last_test_at: string | null };
+  config: { rating: number; keep_sharp: string[]; cadence: string; last_test_at: string | null };
   target_questions: number;
   target_split: { design: number; detail: number };
-  stale_count: number;
+  retests_total: number;
+  fresh_total: number;
   retests: RetestEntry[];
   fresh: PoolEntry[];
 }
 
+/** Untested entries handed to a quiz: enough to choose from without dumping hundreds of notes. */
+export const FRESH_LIMIT = 30;
+
 /**
- * The material for a quiz: due retests and fresh entries. Answered entries drop out on their own.
- * With a scope it is a cluster test: only that project/skill, and stale entries are back in, since
- * picking a cluster is how old untested lore gets recovered.
+ * The material for a quiz: questions missed last time (they come back first, whenever that is) and
+ * untested entries, newest first. Nothing goes stale and nothing is due: an entry waits until the
+ * user asks to be tested on its area. With a scope, only that project/topic.
  */
 export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
   const config = readConfig();
   const results = readResults();
   const tested = testedEntryIds(results);
   const queue = readQueue();
-  const due = dueItems(queue, now);
-  const dueIds = new Set(due.map((d) => d.entry_id));
   const topic = scopeTopic(scope);
   const entries = listEntries().filter(
     (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!topic || e.topics.includes(topic)),
   );
-  const cutoff = staleBefore(now);
   const withFocus = (e: Entry): PoolEntry => ({ ...e, focus: effectiveFocus(config, e.project).mode });
+  const byId = new Map(entries.map((e) => [e.id, e]));
 
-  const retests = entries
-    .filter((e) => dueIds.has(e.id))
-    .map((e) => ({ ...withFocus(e), retest: { streak: queue[e.id].streak, due: queue[e.id].due[0] } }));
+  const waiting = queuedItems(queue).filter((q) => byId.has(q.entry_id));
+  const retests = waiting
+    .slice(0, QUIZ_SIZE)
+    .map((q) => ({ ...withFocus(byId.get(q.entry_id)!), retest: { streak: q.streak } }));
   const untested = entries.filter((e) => !tested.has(e.id) && !queue[e.id]);
-  // Untested for 3+ weeks: out of the quiz pool (still visible in notes), so a heavy week can't create an endless backlog.
-  const fresh = isScoped(scope) ? untested : untested.filter((e) => e.date >= cutoff);
+  const fresh = [...untested].sort((a, b) => b.id.localeCompare(a.id)).slice(0, FRESH_LIMIT);
 
   return {
     now: now.toISOString(),
-    config: { rating: config.rating, keep_sharp: config.keep_sharp, last_test_at: config.last_test_at },
+    config: { rating: config.rating, keep_sharp: config.keep_sharp, cadence: config.cadence, last_test_at: config.last_test_at },
     target_questions: QUIZ_SIZE,
     target_split: targetSplit([...retests, ...fresh], config),
-    stale_count: untested.length - fresh.length,
+    retests_total: waiting.length,
+    fresh_total: untested.length,
     retests,
     fresh: fresh.map(withFocus),
   };
@@ -356,14 +359,14 @@ export interface WebQuestion {
 }
 
 /**
- * The web test: the selection test.md asks Claude to make, done in code. Every due retest,
- * then fresh entries up to QUIZ_SIZE following the focus split (keep_sharp skills first, then
- * oldest). Never padded: if a level runs short, the other level fills in.
+ * The web test: the selection test.md asks Claude to make, done in code. What was missed last
+ * time first, then untested entries up to QUIZ_SIZE following the focus split (keep-sharp areas
+ * first, then newest). Never padded: if a level runs short, the other level fills in.
  */
 export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuestion[] {
   const pool = quizPool(now, scope);
   const sharp = (e: Entry) => Number(isSharp(e, pool.config.keep_sharp));
-  const rank = (a: Entry, b: Entry) => sharp(b) - sharp(a) || a.id.localeCompare(b.id);
+  const rank = (a: Entry, b: Entry) => sharp(b) - sharp(a) || b.id.localeCompare(a.id);
   const room = Math.max(0, QUIZ_SIZE - pool.retests.length);
   const design = pool.fresh.filter((e) => e.level === "design").sort(rank);
   const detail = pool.fresh.filter((e) => e.level === "detail").sort(rank);
@@ -422,9 +425,9 @@ export function recordCmd(entryId: string, grade: string, type: string, now = ne
   writeQueue(next);
 
   let status: string;
-  if (next[entryId]) status = `queued, next retest ${next[entryId].due[0].slice(0, 10)} (streak ${next[entryId].streak}/2)`;
-  else if (isRetest) status = "retired after two consecutive passes";
-  else status = "passed, not queued";
+  if (next[entryId]) status = `it comes back first the next time this area is tested (${next[entryId].streak}/2 passes in a row)`;
+  else if (isRetest) status = "retired after two passes in a row";
+  else status = "passed";
   return ok(`recorded ${grade} for ${entryId}: ${status}`);
 }
 
@@ -444,7 +447,7 @@ export function finishTest(now = new Date()): CmdResult {
   const config = readConfig();
   writeConfig({ ...config, last_test_at: now.toISOString() });
   const backlog = Object.keys(readQueue()).length;
-  return ok(`test finished at ${now.toISOString()}; retest backlog: ${backlog}`);
+  return ok(`test finished at ${now.toISOString()}; to revisit: ${backlog}`);
 }
 
 export function statsCmd(project?: string): CmdResult {

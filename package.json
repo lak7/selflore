@@ -1,7 +1,7 @@
 {
   "name": "selflore",
   "version": "0.1.0",
-  "description": "Own what your agent builds. A Claude Code skill that captures what your agent did for you and tests you on it weekly.",
+  "description": "Your agent wrote it. selflore remembers why. A Claude Code skill that keeps notes on what your agent built, answers your questions from them, and quizzes you only when you ask.",
   "keywords": [
     "claude",
     "claude-skill",

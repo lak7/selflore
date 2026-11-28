@@ -66,7 +66,7 @@ describe("data CLI commands", () => {
     expect(r.out).toMatch(/testable/);
   });
 
-  it("full weekly loop: quiz-input → record → retest → retire", () => {
+  it("full loop: quiz-input → record → comes back first → retire", () => {
     addEntry(sample("Alpha?"), { session: "s1", cwd, now });
     addEntry(sample("Beta?"), { session: "s1", cwd, now });
 
@@ -74,19 +74,20 @@ describe("data CLI commands", () => {
     expect(quiz.fresh).toHaveLength(2);
     expect(quiz.retests).toHaveLength(0);
 
-    expect(recordCmd("2026-10-01-alpha", "got", "explain-why", now).out).toMatch(/not queued/);
-    expect(recordCmd("2026-10-01-beta", "missed", "find-the-bug", now).out).toMatch(/next retest 2026-10-08/);
+    expect(recordCmd("2026-10-01-alpha", "got", "explain-why", now).out).toMatch(/: passed$/);
+    const missed = recordCmd("2026-10-01-beta", "missed", "find-the-bug", now).out;
+    expect(missed).toMatch(/comes back first the next time this area is tested/);
+    expect(missed).not.toMatch(/\d{4}-\d{2}-\d{2}$/); // no date: nothing is due
     finishTest(now);
     expect(readConfig().last_test_at).toBe(now.toISOString());
 
-    // nothing due yet, nothing fresh
-    quiz = JSON.parse(quizInput(new Date("2026-10-05T00:00:00Z")).out);
+    // The miss is waiting straight away, not on a schedule: the next test, whenever it is, opens with it.
+    quiz = JSON.parse(quizInput(new Date("2026-10-02T00:00:00Z")).out);
     expect(quiz.fresh).toHaveLength(0);
-    expect(quiz.retests).toHaveLength(0);
+    expect(quiz.retests.map((e: { id: string }) => e.id)).toEqual(["2026-10-01-beta"]);
+    expect([quiz.retests_total, quiz.fresh_total]).toEqual([1, 0]);
 
     const wk2 = new Date("2026-10-08T12:00:00Z");
-    quiz = JSON.parse(quizInput(wk2).out);
-    expect(quiz.retests.map((e: { id: string }) => e.id)).toEqual(["2026-10-01-beta"]);
     recordCmd("2026-10-01-beta", "got", "find-the-bug", wk2);
     expect(recordCmd("2026-10-01-beta", "got", "explain-why", new Date("2026-10-22T12:00:00Z")).out).toMatch(/retired/);
     expect(readQueue()).toEqual({});
