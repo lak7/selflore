@@ -14,9 +14,13 @@ import {
 } from "./config.js";
 import {
   inferLevel,
+  inferOrigin,
+  isSharp,
   listEntries,
   MERGE_SIMILARITY,
   normalizeSkill,
+  normalizeTopics,
+  ORIGINS,
   parseEntry,
   readEntry,
   similarity,
@@ -25,6 +29,7 @@ import {
   validateEntry,
   writeEntry,
   type Entry,
+  type Origin,
 } from "./entries.js";
 import { applyGrade, dueItems, readQueue, writeQueue, type Grade } from "./queue.js";
 import {
@@ -81,7 +86,7 @@ function today(now: Date): string {
 }
 
 function summarize(e: Entry): string {
-  return `- ${e.id} [${e.kind}/${e.level}/${e.skill}] ${e.testable}`;
+  return `- ${e.id} [${e.kind}/${e.level}/${e.topics.join(", ")}] ${e.testable}`;
 }
 
 export interface AddOpts {
@@ -126,6 +131,8 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
   const paths = Array.isArray(parsed.paths) ? parsed.paths.map(String) : [];
   const testable = String(parsed.testable);
   const level = parsed.level ?? inferLevel(parsed.kind);
+  const topics = normalizeTopics(parsed.topics, parsed.skill);
+  const origin: Origin = ORIGINS.includes(parsed.origin as Origin) ? (parsed.origin as Origin) : inferOrigin(parsed.kind);
   const session = readSession(opts.session);
 
   const target = findMergeTarget({ project, paths, testable }, testedEntryIds(readResults()));
@@ -134,7 +141,9 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
       ...target,
       kind: parsed.kind!,
       level,
-      skill: normalizeSkill(parsed.skill),
+      skill: topics[0] ?? "",
+      topics,
+      origin,
       paths: [...new Set([...target.paths, ...paths])],
       testable,
       commit: commit || target.commit,
@@ -154,7 +163,9 @@ export function storeEntry(parsed: Partial<Entry>, opts: AddOpts): StoreResult {
     commit,
     kind: parsed.kind!,
     level,
-    skill: normalizeSkill(parsed.skill),
+    skill: topics[0] ?? "",
+    topics,
+    origin,
     paths,
     testable,
     suppressed: false,
@@ -203,14 +214,19 @@ export function targetSplit(entries: Entry[], config = readConfig()): { design: 
 type PoolEntry = Entry & { focus: FocusMode };
 type RetestEntry = PoolEntry & { retest: { streak: number; due: string } };
 
-/** A cluster to test on its own: one project, one skill, or both. */
+/** A cluster to test on its own: one project, one topic, or both. (`skill` is the older name for `topic`.) */
 export interface QuizScope {
   project?: string;
+  topic?: string;
   skill?: string;
 }
 
+export function scopeTopic(scope?: QuizScope): string {
+  return normalizeSkill(scope?.topic || scope?.skill);
+}
+
 export function isScoped(scope?: QuizScope): boolean {
-  return Boolean(scope?.project || scope?.skill);
+  return Boolean(scope?.project || scopeTopic(scope));
 }
 
 export interface QuizPool {
@@ -235,9 +251,9 @@ export function quizPool(now = new Date(), scope: QuizScope = {}): QuizPool {
   const queue = readQueue();
   const due = dueItems(queue, now);
   const dueIds = new Set(due.map((d) => d.entry_id));
-  const skill = scope.skill ? normalizeSkill(scope.skill) : "";
+  const topic = scopeTopic(scope);
   const entries = listEntries().filter(
-    (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!skill || e.skill === skill),
+    (e) => !e.suppressed && (!scope.project || e.project === scope.project) && (!topic || e.topics.includes(topic)),
   );
   const cutoff = staleBefore(now);
   const withFocus = (e: Entry): PoolEntry => ({ ...e, focus: effectiveFocus(config, e.project).mode });
@@ -271,6 +287,7 @@ export interface WebQuestion {
   kind: string;
   level: string;
   skill: string;
+  topics: string[];
   paths: string[];
   commit: string;
   testable: string;
@@ -287,9 +304,8 @@ export interface WebQuestion {
  */
 export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuestion[] {
   const pool = quizPool(now, scope);
-  const sharp = new Set(pool.config.keep_sharp.map((s) => s.toLowerCase()));
-  const rank = (a: Entry, b: Entry) =>
-    Number(sharp.has(b.skill.toLowerCase())) - Number(sharp.has(a.skill.toLowerCase())) || a.id.localeCompare(b.id);
+  const sharp = (e: Entry) => Number(isSharp(e, pool.config.keep_sharp));
+  const rank = (a: Entry, b: Entry) => sharp(b) - sharp(a) || a.id.localeCompare(b.id);
   const room = Math.max(0, QUIZ_SIZE - pool.retests.length);
   const design = pool.fresh.filter((e) => e.level === "design").sort(rank);
   const detail = pool.fresh.filter((e) => e.level === "detail").sort(rank);
@@ -307,6 +323,7 @@ export function buildWebQuiz(now = new Date(), scope: QuizScope = {}): WebQuesti
       kind: e.kind,
       level: e.level,
       skill: e.skill,
+      topics: e.topics,
       paths: e.paths,
       commit: e.commit,
       testable: e.testable,

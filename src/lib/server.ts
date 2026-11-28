@@ -51,7 +51,7 @@ export function handle(req: Req, opts: { port: number; token: string; now?: Date
   if (req.method === "GET" && path === "/api/health") return json(200, { ok: true });
   if (req.method === "GET" && path === "/api/quiz") {
     const q = new URLSearchParams(search);
-    const scope = { project: q.get("project") || undefined, skill: q.get("skill") || undefined };
+    const scope = { project: q.get("project") || undefined, topic: q.get("topic") || q.get("skill") || undefined };
     return json(200, { questions: buildWebQuiz(now, scope) });
   }
 

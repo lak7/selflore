@@ -9,7 +9,7 @@ Write one markdown entry with frontmatter and pipe it to `entry add`. `id`, `dat
 ---
 kind: bug                 # bug | decision | concept | pattern
 level: detail             # detail | design (must match the effective focus)
-skill: debugging          # debugging | architecture | fundamentals | <a keep_sharp stack name>
+topics: ["stripe webhooks", "idempotency"]   # 1–3: the technology first, then the concept
 paths: ["src/payments/webhook.ts"]
 testable: "Why must the Stripe webhook handler be idempotent, and what fails without it?"
 ---
@@ -39,7 +39,7 @@ Run it from the project's working directory so `project` and `commit` are detect
   - `detail`: language, library or API specifics. Good: "What does this `await` inside `forEach` actually do, and why did the writes run out of order?" Bad: "Which method sorts the array?"
   - `design`: architecture and tradeoffs. Good: "Why a queue instead of cron here, and what breaks with two replicas?" Bad: "What is the queue library called?"
   - If the focus is `details` or `design`, log only that level. In `mixed`, tag each entry honestly.
-- **skill:** use the user's `keep_sharp` area that fits best. Use the stack name, such as `postgres`, when the lore is stack-specific.
+- **topics:** 1 to 3, lowercase. First the technology, library or subsystem (`postgres`, `fastapi`, `stripe webhooks`), then the concept (`idempotency`, `retry logic`, `race condition`). This is how the user finds and groups notes later, so reuse a topic the project already has (`{{SL}} entry list` shows them) before inventing one. Never a kind of work: not `architecture`, `debugging`, `fundamentals` or `design`.
 - **paths:** the files involved, relative to the repo root.
 - **testable:** a single question written *now*, while context is fresh. It should test understanding, not trivia:
   - Good: "Why X over Y?", "What breaks if…?", "What happens when the input is…?", "Where would this fail under concurrency?"

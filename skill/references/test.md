@@ -15,21 +15,21 @@ This returns JSON with:
 - `fresh`: entries never tested and less than 3 weeks old;
 - `stale_count`: older untested entries, which are left out on purpose.
 
-Each entry has `testable`, a `body` (the answer key, usually with a code snippet), `kind`, `level` (`detail` or `design`), `skill`, `paths` and `commit`.
+Each entry has `testable`, a `body` (the answer key, usually with a code snippet), `kind`, `level` (`detail` or `design`), `topics`, `paths` and `commit`.
 
 - If both lists are empty, say there is nothing to test yet and stop.
 - **Include every due retest.** Then fill the rest up to `target_questions` with `fresh` entries. Match `target_split` as closely as the available entries allow, and within each level weight toward the `keep_sharp` areas. If there are fewer than 10 entries in total, ask fewer questions. Never pad.
 - Fresh entries you skip stay untested and roll into next week.
 
-### Scoped test (a project or a skill)
+### Scoped test (a project or a topic)
 
-If the user named a project or a skill (`/selflore test nebula/v0`, `/selflore test react`), load only that cluster:
+If the user named a project or a topic (`/selflore test nebula/v0`, `/selflore test react`), load only that cluster:
 
 ```bash
-{{SL}} quiz-input --project <name>     # and/or --skill <name>
+{{SL}} quiz-input --project <name>     # and/or --topic <name>
 ```
 
-- Project names look like `parent/dir`. If the argument doesn't match one, try it as a skill. If both lists come back empty, say so and stop.
+- Project names look like `parent/dir`. If the argument doesn't match one, try it as a topic. A topic matches any of an entry's topics. If both lists come back empty, say so and stop.
 - A scoped pool includes stale entries, so `stale_count` is 0. This is how old untested lore gets recovered.
 - Open with `selflore test — <scope> — N questions`. Everything else works as below, with one exception: **skip step 4's `finish-test`**. A scoped test doesn't count as the weekly test, so say that in the summary.
 
@@ -65,7 +65,7 @@ Open with: `selflore test — N questions (R retests). Answer in your own words;
 
 For each question:
 
-1. Show `Q<i>/<N> [<type> · <skill>]` followed by the question and any code. Retests are marked `(retest)`.
+1. Show `Q<i>/<N> [<type> · <first topic>]` followed by the question and any code. Retests are marked `(retest)`.
 2. **Wait for the user's answer.** Never answer for them, and never move on without their answer.
 3. Grade strictly against the entry body:
    - **got:** the core *why* is correct and nothing important is wrong. Describing *what* the code does without the *why* is not `got`.

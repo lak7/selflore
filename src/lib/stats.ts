@@ -65,7 +65,9 @@ function groupRate(results: Result[], key: (r: Result) => string): Record<string
 
 /** The numbers behind `selflore stats`. Weeks are local Mondays, the same weeks the notes page shows. */
 export function computeStats({ entries, results, queue, rating, project, now = new Date() }: StatsInput): Stats {
-  results = results.map((r) => ({ ...r, skill: normalizeSkill(r.skill) }));
+  // A result follows its entry's current primary topic, so answers recorded before a re-tag aren't stranded under the old name.
+  const topicOf = new Map(entries.map((e) => [e.id, e.skill]));
+  results = results.map((r) => ({ ...r, skill: topicOf.get(r.entry_id) || normalizeSkill(r.skill) }));
   if (project) {
     entries = entries.filter((e) => e.project === project);
     results = results.filter((r) => r.project === project);
@@ -118,11 +120,16 @@ export function renderStats(input: StatsInput): string {
   }
   const p = (r: Rate) => pct(r.pass, r.total);
 
-  const rows = s.weeks.map((w) => [w.week, String(w.entries), String(w.total), p(w), ...s.skills.map((k) => p(w.by_skill[k]))]);
+  // Topics are open-ended, so only the ones that have been tested get a column, most answered first.
+  const shown = Object.entries(s.by_skill)
+    .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([k]) => k);
+  const rows = s.weeks.map((w) => [w.week, String(w.entries), String(w.total), p(w), ...shown.map((k) => p(w.by_skill[k]))]);
   const lines = [
     `selflore stats${project ? ` — ${project}` : ""}`,
     "",
-    table(["week of", "entries", "questions", "pass", ...s.skills.map((k) => `pass:${k}`)], rows),
+    table(["week of", "entries", "questions", "pass", ...shown.map((k) => `pass:${k}`)], rows),
     "",
     `overall pass rate      ${p(s.overall)} (${s.overall.pass}/${s.overall.total})`,
     `detail pass            ${p(s.detail)}`,

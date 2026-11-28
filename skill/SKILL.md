@@ -20,7 +20,7 @@ Look at the arguments the skill was invoked with:
 
 | Argument | Do this |
 |---|---|
-| `test` | Read [references/test.md](references/test.md) and run the weekly test. With a project or skill after it (`test nebula/v0`, `test react`), run a scoped test as described there. |
+| `test` | Read [references/test.md](references/test.md) and run the weekly test. With a project or topic after it (`test nebula/v0`, `test react`), run a scoped test as described there. |
 | `log` | Read [references/log.md](references/log.md) and write a manual entry. |
 | `notes` | Run `{{SL}} notes` (add `--all` or `--project <name>` if the user asks). It opens the notes page in the browser. Reply with one line: that it opened (or the URL it printed), and that the page has List, Graph and Stats views and a **Take test** button for a self-graded test. Don't repeat the entries in chat. |
 | `focus` | Run `{{SL}} focus <arguments>` and show the output verbatim. |

@@ -12,7 +12,9 @@ export interface NoteCard {
   project: string;
   kind: string;
   level: string;
-  skill: string;
+  skill: string; // the primary topic: what the graph groups by
+  topics: string[];
+  origin: string;
   paths: string[];
   commit: string;
   testable: string;
@@ -67,6 +69,8 @@ export function toCard(e: Entry, tested: Set<string>, queue: Queue, now = new Da
     kind: e.kind,
     level: e.level,
     skill: e.skill,
+    topics: e.topics,
+    origin: e.origin,
     paths: e.paths,
     commit: e.commit,
     testable: e.testable,
@@ -296,14 +300,18 @@ const JS = String.raw`
   }
 
   function inScope(e) { return state.all || monday(e.date) === state.week; }
+  // "skill" is the filter key for a topic; an entry matches on any of its topics.
+  function topicsOf(e) { return e.topics && e.topics.length ? e.topics : (e.skill ? [e.skill] : []); }
+  function valuesOf(e, key) { return key === "skill" ? topicsOf(e) : (e[key] ? [e[key]] : []); }
+  var MAX_TOPIC_CHIPS = 24;
   function matches(e, skip) {
     if (skip !== "project" && state.project && e.project !== state.project) return false;
     if (skip !== "level" && state.level && e.level !== state.level) return false;
-    if (skip !== "skill" && state.skill && e.skill !== state.skill) return false;
+    if (skip !== "skill" && state.skill && topicsOf(e).indexOf(state.skill) < 0) return false;
     if (skip !== "kind" && state.kind && e.kind !== state.kind) return false;
     if (skip !== "status" && state.status && e.status !== state.status) return false;
     if (state.q) {
-      var hay = (e.testable + " " + e.paths.join(" ") + " " + e.project + " " + e.skill).toLowerCase();
+      var hay = (e.testable + " " + e.paths.join(" ") + " " + e.project + " " + topicsOf(e).join(" ")).toLowerCase();
       if (hay.indexOf(state.q.toLowerCase()) < 0) return false;
     }
     return true;
@@ -338,10 +346,18 @@ const JS = String.raw`
 
   function chipRow(key, label, scope, labeler) {
     var values = {};
-    scope.filter(function (e) { return matches(e, key); }).forEach(function (e) { var v = e[key]; if (v) values[v] = (values[v] || 0) + 1; });
+    scope.filter(function (e) { return matches(e, key); }).forEach(function (e) { valuesOf(e, key).forEach(function (v) { values[v] = (values[v] || 0) + 1; }); });
     if (state[key] && !values[state[key]]) values[state[key]] = 0;
     var keys = Object.keys(values).sort();
     if (keys.length < 2 && !state[key]) return null;
+    // Topics are open-ended: show the most used, and leave the rest to search.
+    var hidden = 0;
+    if (key === "skill" && keys.length > MAX_TOPIC_CHIPS) {
+      var top = keys.slice().sort(function (a, b) { return values[b] - values[a] || (a < b ? -1 : 1); }).slice(0, MAX_TOPIC_CHIPS);
+      if (state[key] && top.indexOf(state[key]) < 0) top.push(state[key]);
+      hidden = keys.length - top.length;
+      keys = top.sort();
+    }
     var row = h("div", { class: "chiprow" }, h("span", { class: "k", text: label }));
     row.appendChild(h("button", { class: "chip", "aria-pressed": String(!state[key]), onclick: function () { state[key] = null; render(); }, text: "All" }));
     keys.forEach(function (v) {
@@ -351,6 +367,7 @@ const JS = String.raw`
         text: (labeler ? labeler(v) : v) + " · " + values[v],
       }));
     });
+    if (hidden) row.appendChild(h("span", { class: "k", text: "+" + hidden + " more · search to find them" }));
     return row;
   }
 
@@ -373,11 +390,11 @@ const JS = String.raw`
     } else
     { [chipRow("project", "Project", scope),
      chipRow("level", "Level", scope, function (v) { return LEVEL_LABEL[v] || v; }),
-     chipRow("skill", "Skill", scope),
+     chipRow("skill", "Topic", scope),
      chipRow("kind", "Kind", scope, function (v) { return v.charAt(0).toUpperCase() + v.slice(1); }),
      chipRow("status", "Status", scope, function (v) { return v === "retest" ? "Retest" : STATUS_LABEL[v]; })]
       .forEach(function (r) { if (r) el.appendChild(r); }); }
-    // A project or skill filter is a cluster: offer a short test on just that.
+    // A project or topic filter is a cluster: offer a short test on just that.
     var cluster = clusterScope();
     if (cluster && DATA.server) {
       var n = clusterCount(cluster);
@@ -400,7 +417,7 @@ const JS = String.raw`
   function clusterCount(s) {
     return Math.min(10, DATA.entries.filter(function (e) {
       if (s.project && e.project !== s.project) return false;
-      if (s.skill && e.skill !== s.skill) return false;
+      if (s.skill && topicsOf(e).indexOf(s.skill) < 0) return false;
       return e.status === "untested" || e.status === "stale" || (e.status === "retest" && e.retest_due && new Date(e.retest_due) <= NOW);
     }).length);
   }
@@ -418,13 +435,18 @@ const JS = String.raw`
     return h("div", { class: "code" }, h("div", { class: "codebar" }, h("span", { text: info }), copy), pre);
   }
 
+  function topicBadges(e) {
+    var f = document.createDocumentFragment();
+    topicsOf(e).forEach(function (t) { f.appendChild(h("span", { class: "badge skill", text: t })); });
+    return f;
+  }
   function card(e) {
     var c = h("article", { class: "card" + (e.status === "suppressed" ? " suppressed" : ""), id: e.id });
     c.style.setProperty("--kind", "var(" + (KIND_VAR[e.kind] || "--border") + ")");
     c.appendChild(h("div", { class: "row" },
       h("span", { class: "badge kind", text: e.kind }),
       h("span", { class: "badge level " + e.level, text: LEVEL_LABEL[e.level] || e.level }),
-      h("span", { class: "badge skill", text: e.skill }),
+      topicBadges(e),
       e.last_grade ? h("span", { class: "badge grade " + e.last_grade, title: "Your last answer", text: GRADE_LABEL[e.last_grade] + (e.attempts > 1 ? " ×" + e.attempts : "") }) : null,
       h("span", { class: "badge status " + e.status, text: statusText(e) })));
     c.appendChild(h("div", { class: "q", text: e.testable }));
@@ -517,7 +539,7 @@ const JS = String.raw`
     el.appendChild(tiles);
     var grid = h("div", { class: "statgrid" });
     grid.appendChild(barPanel("By level", groupRows(rs, function (r) { return LEVEL_LABEL[byId[r.entry_id].level] || byId[r.entry_id].level; })));
-    grid.appendChild(barPanel("By skill", groupRows(rs, function (r) { return byId[r.entry_id].skill; })));
+    grid.appendChild(barPanel("By topic", groupRows(rs, function (r) { return byId[r.entry_id].skill; })));
     grid.appendChild(barPanel("By project", groupRows(rs, function (r) { return byId[r.entry_id].project; }), true));
     var weeks = groupRows(rs, function (r) { return r.week; }, true);
     weeks.forEach(function (w) { w.name = "Week of " + fmt(w.name, { month: "short", day: "numeric" }); });
@@ -654,7 +676,7 @@ const JS = String.raw`
     c.appendChild(h("div", { class: "row" },
       h("span", { class: "badge kind", text: q.kind }),
       h("span", { class: "badge level " + q.level, text: LEVEL_LABEL[q.level] || q.level }),
-      h("span", { class: "badge skill", text: q.skill }),
+      topicBadges(q),
       q.retest ? h("span", { class: "badge retestbadge", text: "Retest" }) : null));
     c.appendChild(h("div", { class: "q", text: q.testable }));
     var meta = h("div", { class: "meta" });
@@ -854,7 +876,7 @@ export function renderNotesHtml(data: NotesData): string {
       <span class="k">Group by</span>
       <div class="seg" id="groupseg" role="group" aria-label="Group by">
         <button data-group="project" aria-pressed="true">Project</button>
-        <button data-group="skill" aria-pressed="false">Skill</button>
+        <button data-group="skill" aria-pressed="false">Topic</button>
         <button data-group="kind" aria-pressed="false">Kind</button>
       </div>
       <div class="legend" aria-label="Dot colours">

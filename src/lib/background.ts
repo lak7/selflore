@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { effectiveFocus, readConfig, type Config } from "./config.js";
-import { listEntries, normalizeSkill, validateEntry, type Entry, type Kind, type Level } from "./entries.js";
+import { GENERIC_TOPICS, listEntries, normalizeTopics, validateEntry, type Entry, type Kind, type Level } from "./entries.js";
 import { capturePrompt } from "./capture-prompt.js";
 import { projectInfo, storeEntry } from "./commands.js";
 import { paths } from "./paths.js";
@@ -100,7 +100,7 @@ export function toDraft(raw: unknown, focusMode: string): Partial<Entry> | null 
   const draft: Partial<Entry> = {
     kind: r.kind as Kind,
     level: r.level as Level,
-    skill: typeof r.skill === "string" ? r.skill : "",
+    topics: normalizeTopics(r.topics, r.skill),
     paths: Array.isArray(r.paths) ? r.paths.filter((p): p is string => typeof p === "string") : [],
     testable: typeof r.testable === "string" ? r.testable.trim() : "",
     body: `${typeof r.body === "string" ? r.body.trim() : ""}${snippet ? `\n\n\`\`\`${lang}\n${snippet}\n\`\`\`` : ""}`,
@@ -143,12 +143,21 @@ export function askClaude(systemPrompt: string, input: string, model: string | n
   }
 }
 
-/** Skills worth reusing: the keep-sharp areas plus what this project's entries already use, most used first. */
-export function knownSkills(project: string, keepSharp: string[]): string[] {
-  const counts = new Map<string, number>();
-  for (const e of listEntries()) if (e.project === project && e.skill) counts.set(e.skill, (counts.get(e.skill) ?? 0) + 1);
-  const used = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s]) => s);
-  return [...new Set([...keepSharp.map(normalizeSkill).filter(Boolean), ...used])].slice(0, 20);
+/**
+ * Topics worth reusing, so one subject keeps one name: what this project's entries already use
+ * (most used first), then what other projects use. Generic words are never offered.
+ */
+export function knownTopics(project: string, entries: Entry[] = listEntries(), limit = 30): string[] {
+  const mine = new Map<string, number>();
+  const others = new Map<string, number>();
+  for (const e of entries)
+    for (const t of e.topics) {
+      if (GENERIC_TOPICS.has(t)) continue;
+      const counts = e.project === project ? mine : others;
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+  const byUse = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+  return [...new Set([...byUse(mine), ...byUse(others)])].slice(0, limit);
 }
 
 /** Ask the capture model for entries from an excerpt and store them. Returns how many were stored. */
@@ -158,7 +167,7 @@ export function runCapture(opts: RunCaptureOpts): number {
   const project = projectInfo(opts.cwd).project;
   const focus = effectiveFocus(config, project);
   const reply = (opts.ask ?? askClaude)(
-    capturePrompt(config, focus, knownSkills(project, config.keep_sharp)),
+    capturePrompt(config, focus, knownTopics(project)),
     `Session excerpt (most recent work):\n\n${opts.excerpt}`,
     captureModel(config, opts.sessionModel),
   );

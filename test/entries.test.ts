@@ -21,7 +21,9 @@ describe("entries", () => {
       commit: "abc1234",
       kind: "decision",
       level: "design",
-      skill: "architecture",
+      skill: "postgres",
+      topics: ["postgres", "job queues"],
+      origin: "asked",
       paths: ["a.ts", "b/c.ts"],
       testable: 'Why "queue" over cron: what breaks?',
       suppressed: false,
@@ -34,7 +36,7 @@ describe("entries", () => {
     const errors = validateEntry({ kind: "nope" as never, skill: "", body: "" });
     expect(errors.join("\n")).toMatch(/testable/);
     expect(errors.join("\n")).toMatch(/kind/);
-    expect(errors.join("\n")).toMatch(/skill/);
+    expect(errors.join("\n")).toMatch(/topics/);
     expect(errors.join("\n")).toMatch(/empty/);
   });
 

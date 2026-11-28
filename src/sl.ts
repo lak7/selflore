@@ -18,7 +18,7 @@ import {
 const USAGE = `usage: sl <command>
   entry add --session <id>                read entry markdown from stdin and store it (merges near-duplicates)
   entry list [--session <id>]
-  quiz-input [--project <name>] [--skill <name>]
+  quiz-input [--project <name>] [--topic <name>]
                                           JSON of fresh entries + due retests; with a scope, that cluster only (stale included)
   record --entry <id> --grade got|partial|missed --type <question-type>
   suppress <id>                           flag an entry as unfair; never test it again
@@ -45,7 +45,7 @@ async function main(argv: string[]): Promise<CmdResult> {
       return addEntry(await readStdin(), { session, cwd: process.cwd() });
     }
     case "quiz-input":
-      return quizInput(new Date(), { project: flag(args, "project"), skill: flag(args, "skill") });
+      return quizInput(new Date(), { project: flag(args, "project"), topic: flag(args, "topic") ?? flag(args, "skill") });
     case "record": {
       const entry = flag(args, "entry");
       const grade = flag(args, "grade");

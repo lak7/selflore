@@ -13,9 +13,60 @@ export function inferLevel(kind: string | undefined): Level {
   return kind === "decision" ? "design" : "detail";
 }
 
-/** One spelling per skill ("React " and "react" are the same hub): trimmed, lowercased, single spaces. */
+/** How an entry came to exist: the user asked for an explanation, a fail → fix loop, a dependency change, or a large write. */
+export const ORIGINS = ["asked", "bugfix", "dependency", "write"] as const;
+export type Origin = (typeof ORIGINS)[number];
+
+/** Entries from before `origin` existed: a root-caused bug was a bug fix, everything else a write. */
+export function inferOrigin(kind: string | undefined): Origin {
+  return kind === "bug" ? "bugfix" : "write";
+}
+
+/** One spelling per topic ("React " and "react" are the same hub): trimmed, lowercased, single spaces. */
 export function normalizeSkill(s: unknown): string {
   return String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export const MAX_TOPICS = 3;
+
+/**
+ * Words that say what kind of work it was, not what it was about. They made every entry
+ * "architecture" or "debugging"; a topic names the technology or the concept instead.
+ */
+export const GENERIC_TOPICS = new Set(
+  "architecture debugging fundamentals design bug bugs bugfix decision concept pattern code coding programming software general misc other".split(" "),
+);
+
+/**
+ * An entry's topics from whatever was stored: a list, a comma-separated string, or (entries from
+ * before topics existed) the single `skill`. Normalised, de-duplicated, at most MAX_TOPICS, and
+ * generic words dropped whenever a real topic is there too.
+ */
+export function normalizeTopics(topics: unknown, skill?: unknown): string[] {
+  const raw = Array.isArray(topics) ? topics : typeof topics === "string" && topics.trim() ? topics.split(",") : [];
+  let list = [...new Set(raw.map(normalizeSkill).filter(Boolean))];
+  if (!list.length && normalizeSkill(skill)) list = [normalizeSkill(skill)];
+  const real = list.filter((t) => !GENERIC_TOPICS.has(t));
+  return (real.length ? real : list).slice(0, MAX_TOPICS);
+}
+
+/**
+ * Does an entry fall in one of the user's keep-sharp areas? A stack name matches a topic; the
+ * built-in areas match the kind of work, since they are no longer used as topic names.
+ */
+export function isSharp(e: Pick<Entry, "topics" | "kind" | "level">, keepSharp: string[]): boolean {
+  return keepSharp.map(normalizeSkill).some(
+    (k) =>
+      e.topics.includes(k) ||
+      (k === "debugging" && e.kind === "bug") ||
+      (k === "architecture" && (e.level === "design" || e.kind === "decision")) ||
+      (k === "fundamentals" && e.kind === "concept"),
+  );
+}
+
+/** True when an entry has no real topic yet (only generic words, or nothing). */
+export function needsTopics(topics: string[]): boolean {
+  return !topics.some((t) => !GENERIC_TOPICS.has(t));
 }
 
 export const MAX_BODY_WORDS = 150; // PRD says ~120; small grace before rejecting
@@ -29,7 +80,9 @@ export interface Entry {
   commit: string;
   kind: Kind;
   level: Level;
-  skill: string;
+  skill: string; // always topics[0]; kept so results, stats and old entries keep one name per entry
+  topics: string[]; // 1–3: the technology first, then the concept
+  origin: Origin;
   paths: string[];
   testable: string;
   suppressed: boolean;
@@ -45,6 +98,8 @@ const FIELD_ORDER: (keyof Omit<Entry, "body">)[] = [
   "kind",
   "level",
   "skill",
+  "topics",
+  "origin",
   "paths",
   "testable",
   "suppressed",
@@ -118,7 +173,8 @@ export function validateEntry(e: Partial<Entry>): string[] {
     errors.push("missing `testable` — if you cannot write a test question, the moment is not worth logging");
   if (!e.kind || !KINDS.includes(e.kind as Kind)) errors.push(`\`kind\` must be one of ${KINDS.join(" | ")}`);
   if (e.level !== undefined && !LEVELS.includes(e.level as Level)) errors.push(`\`level\` must be one of ${LEVELS.join(" | ")}`);
-  if (!e.skill || !String(e.skill).trim()) errors.push("missing `skill`");
+  if (!normalizeTopics(e.topics, e.skill).length) errors.push("missing `topics` (1–3: the technology, then the concept)");
+  if (e.origin !== undefined && !ORIGINS.includes(e.origin as Origin)) errors.push(`\`origin\` must be one of ${ORIGINS.join(" | ")}`);
   const { prose, snippet } = splitBody(e.body ?? "");
   const words = prose.split(/\s+/).filter(Boolean).length;
   if (words === 0) errors.push("body is empty");
@@ -188,6 +244,7 @@ export function listEntries(): Entry[] {
 }
 
 function normalize(p: Partial<Entry>, id: string): Entry {
+  const topics = normalizeTopics(p.topics, p.skill);
   return {
     id: p.id ?? id,
     date: String(p.date ?? id.slice(0, 10)),
@@ -196,7 +253,9 @@ function normalize(p: Partial<Entry>, id: string): Entry {
     commit: String(p.commit ?? ""),
     kind: (p.kind ?? "concept") as Kind,
     level: LEVELS.includes(p.level as Level) ? (p.level as Level) : inferLevel(p.kind),
-    skill: normalizeSkill(p.skill),
+    skill: topics[0] ?? "",
+    topics,
+    origin: ORIGINS.includes(p.origin as Origin) ? (p.origin as Origin) : inferOrigin(p.kind),
     paths: Array.isArray(p.paths) ? p.paths.map(String) : p.paths ? [String(p.paths)] : [],
     testable: String(p.testable ?? ""),
     suppressed: p.suppressed === true,
@@ -211,7 +270,7 @@ const STOPWORDS = new Set(
   ),
 );
 
-function words(s: string): Set<string> {
+export function words(s: string): Set<string> {
   return new Set(s.toLowerCase().match(/[a-z0-9_]+/g)?.filter((w) => w.length > 2 && !STOPWORDS.has(w)) ?? []);
 }
 

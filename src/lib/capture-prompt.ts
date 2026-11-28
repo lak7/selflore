@@ -16,9 +16,9 @@ function focusRule(focus: Focus): string {
 }
 
 /** System prompt for the headless background capture call. Output: a JSON array, nothing else. */
-export function capturePrompt(config: Config, focus: Focus, knownSkills: string[] = []): string {
-  const reuse = knownSkills.length
-    ? `\n- "skill": reuse one of these when it fits, spelled exactly: ${knownSkills.join(", ")}. Only add a new one (lowercase, one stack name) when none does.`
+export function capturePrompt(config: Config, focus: Focus, knownTopics: string[] = []): string {
+  const reuse = knownTopics.length
+    ? ` Reuse these when they fit, spelled exactly: ${knownTopics.join(", ")}. Only add a new one when none does.`
     : "";
   return `You are selflore's capture step. You read an excerpt of a Claude Code session in which an AI agent did work for a developer, and you extract "lore": moments the developer should understand but probably doesn't, because the agent did the work. Each entry becomes a quiz question in the developer's weekly test.
 
@@ -32,8 +32,9 @@ Rules:
 - Prefer one deep entry over several shallow ones. Do not log the same idea twice.
 - Skip anything the developer wrote themselves, reports/docs the agent wrote for them to read, and throwaway one-off scripts.
 - "body" is the answer key: at most ~120 words with the facts a correct answer must contain (the why, the root cause, the alternative rejected).
-- "snippet" (optional, max 40 lines): the essential code as it is now. For a bug, the fixed code; name the original bug in the body.${reuse}
+- "snippet" (optional, max 40 lines): the essential code as it is now. For a bug, the fixed code; name the original bug in the body.
+- "topics": 1 to 3, lowercase. The first is the group the moment sits in: the technology, framework, service or subsystem ("fastapi", "postgres", "stripe", "notes server"). Entries are grouped by it, so keep it broad and reuse an existing one wherever possible. Then the concept ("retry logic", "idempotency", "race condition"). Never a kind of work: not "architecture", "debugging", "fundamentals", "design" or "bug".${reuse}
 
 Output ONLY a JSON array (possibly empty, []), no prose, no code fences. Each element:
-{"kind": "bug"|"decision"|"concept"|"pattern", "level": "detail"|"design", "skill": "<one of the keep-sharp areas or a stack name>", "paths": ["relative/path"], "testable": "<question>", "body": "<answer key>", "snippet": "<code or omit>", "snippet_lang": "<ts|py|…|omit>"}`;
+{"kind": "bug"|"decision"|"concept"|"pattern", "level": "detail"|"design", "topics": ["<technology>", "<concept>"], "paths": ["relative/path"], "testable": "<question>", "body": "<answer key>", "snippet": "<code or omit>", "snippet_lang": "<ts|py|…|omit>"}`;
 }

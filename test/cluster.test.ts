@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { knownSkills } from "../src/lib/background.js";
+import { knownTopics } from "../src/lib/background.js";
 import { capturePrompt } from "../src/lib/capture-prompt.js";
 import { addEntry, buildWebQuiz, quizInput, recordCmd } from "../src/lib/commands.js";
 import { DEFAULT_CONFIG, readConfig } from "../src/lib/config.js";
@@ -33,14 +33,17 @@ describe("skill names", () => {
     expect(listEntries()[0].skill).toBe("celery");
   });
 
-  it("the capture prompt asks the model to reuse the project's skills", () => {
+  it("the capture prompt asks the model to reuse the project's topics, never a kind of work", () => {
     add("alpha", { skill: "postgres", project: "acme/api" });
     add("bravo", { skill: "Postgres", project: "acme/api", path: "src/b.ts" });
     add("charlie", { skill: "react", project: "elsewhere" });
-    const known = knownSkills("acme/api", ["Debugging"]);
-    expect(known).toEqual(["debugging", "postgres"]);
-    expect(capturePrompt(DEFAULT_CONFIG, DEFAULT_CONFIG.focus, known)).toContain("reuse one of these when it fits, spelled exactly: debugging, postgres");
-    expect(capturePrompt(DEFAULT_CONFIG, DEFAULT_CONFIG.focus)).not.toContain("reuse one of these");
+    add("delta", { skill: "debugging", project: "acme/api", path: "src/d.ts" });
+    const known = knownTopics("acme/api");
+    expect(known).toEqual(["postgres", "react"]); // this project's first, then other projects'; "debugging" is not a topic
+    const prompt = capturePrompt(DEFAULT_CONFIG, DEFAULT_CONFIG.focus, known);
+    expect(prompt).toContain("Reuse these when they fit, spelled exactly: postgres, react");
+    expect(prompt).toContain('"topics": ["<technology>", "<concept>"]');
+    expect(capturePrompt(DEFAULT_CONFIG, DEFAULT_CONFIG.focus)).not.toContain("Reuse these");
   });
 });
 

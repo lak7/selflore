@@ -11,6 +11,8 @@ usage:
   npx selflore notes             open your notes in the browser and take the test there (--all, --project <name>, --text)
   npx selflore focus [mode]      show or set what gets captured: details | design | mixed
                                  --balance design|balanced|details (mixed), --project (this repo only), --reset
+  npx selflore retag             propose real topics for entries still tagged "architecture"/"debugging" (changes nothing)
+                                 --apply writes the proposal (entries are backed up first), --all re-tags every entry
   npx selflore remove            remove skill + hooks, keep your data
   npx selflore remove --purge    remove everything, including ${selfloreHome()}
 
@@ -32,6 +34,19 @@ async function main(): Promise<void> {
     }
     case "focus": {
       const r = focusCmd(focusArgs(args));
+      (r.code === 0 ? console.log : console.error)(r.out);
+      process.exitCode = r.code;
+      return;
+    }
+    case "retag": {
+      const { retagCmd } = await import("./lib/retag.js");
+      const i = args.indexOf("--project");
+      const r = retagCmd({
+        apply: args.includes("--apply"),
+        all: args.includes("--all"),
+        project: i >= 0 ? args[i + 1] : undefined,
+        onBatch: (done, total) => process.stderr.write(`  ${done}/${total}\n`),
+      });
       (r.code === 0 ? console.log : console.error)(r.out);
       process.exitCode = r.code;
       return;
