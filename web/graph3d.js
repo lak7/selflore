@@ -11,6 +11,8 @@ import SpriteText from "three-spritetext";
 const BACKDROP = "#07090d";
 const NEUTRAL = [104, 112, 128]; // no signal yet: grey, and dim, so it can't be read as cool
 const LINK = "rgba(190, 200, 220, 0.16)";
+const HUB_INTENSITY = 0.95; // a hub shows its colour but never flares: the glow belongs to the notes
+const LABEL = "#949db0"; // dim enough that the bloom pass leaves the text sharp
 const LINK_RELATED = "rgba(190, 200, 220, 0.07)";
 
 function escapeHtml(s) {
@@ -57,11 +59,11 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
   graph.scene().background = new THREE.Color(BACKDROP);
 
   // Hubs push each other apart so their labels have room; notes stay close to their hub.
-  graph.d3Force("charge").strength((n) => (n.type === "root" ? -160 : n.type === "hub" ? -130 : -22));
+  graph.d3Force("charge").strength((n) => (n.type === "root" ? -120 : n.type === "hub" ? -95 : -42)).distanceMax(170);
   graph.d3Force("link").distance((l) => l.rest).strength((l) => l.k);
 
   // Glow: colours brighter than 1 survive into the bloom pass, so only the hot notes flare.
-  const bloom = new UnrealBloomPass(new THREE.Vector2(wrap.clientWidth || 800, wrap.clientHeight || 600), 1.15, 0.65, 0.25);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(wrap.clientWidth || 800, wrap.clientHeight || 600), 0.85, 0.6, 0.25);
   graph.postProcessingComposer().addPass(bloom);
 
   const controls = graph.controls();
@@ -86,32 +88,46 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
   function look(h) {
     if (h == null) return { rgb: NEUTRAL, intensity: 0.55, opacity: 0.6 };
     const b = Math.round(h * 20) / 20;
-    return { rgb: heat.rgb(b), intensity: 0.6 + 1.5 * b * b, opacity: 1 };
+    // Settled notes are lit too, so blue reads as a colour and not as "dim"; only the hot end flares.
+    return { rgb: heat.rgb(b), intensity: 0.85 + 0.45 * (1 - b) * (1 - b) + 1.15 * b * b, opacity: 1 };
   }
   function radius(n) {
     if (n.type === "root") return 6;
-    if (n.type === "hub") return 6 + Math.min(8, Math.sqrt(n.leaves.length) * 1.2);
+    if (n.type === "hub") return 5 + Math.min(6, Math.sqrt(n.leaves.length));
     const h = n.e.heat;
-    return h == null ? 2.3 : 3 + h * 3;
+    return h == null ? 2.3 : 3.4 + h * 2.2;
+  }
+  /** Set a label's height in screen pixels (sprites that ignore distance are sized as if one unit from the camera). */
+  function sizeLabel(text) {
+    const unit = (2 * Math.tan((graph.camera().fov * Math.PI) / 360)) / (wrap.clientHeight || 600);
+    const h = text.userData.px * unit;
+    text.padding = h * 0.28;
+    text.borderRadius = h * 0.35;
+    text.textHeight = h;
   }
   function build(n) {
     const g = new THREE.Group();
     const r = radius(n);
     const l = n.type === "root" ? { rgb: [235, 238, 245], intensity: 1.1, opacity: 1 } : look(n.type === "hub" ? n.heat : n.e.heat);
-    const ball = new THREE.Mesh(sphere, material(l.rgb, n.type === "hub" ? Math.max(0.9, l.intensity) : l.intensity, l.opacity));
+    const ball = new THREE.Mesh(sphere, material(l.rgb, n.type === "hub" ? HUB_INTENSITY : l.intensity, l.opacity));
     ball.scale.setScalar(r);
     g.add(ball);
     if (n.type !== "entry") {
-      const text = new SpriteText(n.type === "hub" ? `${truncate(n.label, 28)} · ${n.leaves.length}` : "you", n.type === "hub" ? 8.5 : 7, "#c5ccda");
+      const text = new SpriteText(n.type === "hub" ? `${truncate(n.label, 28)} · ${n.leaves.length}` : "you", 1, LABEL);
       text.fontFace = "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
       text.fontWeight = "600";
-      text.backgroundColor = "rgba(7, 9, 13, 0.55)";
-      text.padding = 1.2;
-      text.borderRadius = 1.5;
+      text.backgroundColor = "rgba(7, 9, 13, 0.6)";
+      // Labels keep one size on screen however far the camera is, and hang just under their ball.
+      text.material.sizeAttenuation = false;
       text.material.depthWrite = false;
-      text.position.set(0, -(r + 7), 0);
+      text.material.depthTest = false;
+      text.renderOrder = 2;
+      text.center.set(0.5, 1);
+      text.position.set(0, -(r + 2.5), 0);
       text.visible = labels;
       text.userData.label = true;
+      text.userData.px = n.type === "hub" ? 12.5 : 11;
+      sizeLabel(text);
       g.add(text);
     }
     n.r = r;
@@ -146,7 +162,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
       buckets[key].push(e);
     });
     order.sort((a, b) => buckets[b].length - buckets[a].length || (a < b ? -1 : 1));
-    const restRoot = 46 + 4.5 * Math.sqrt(list.length);
+    const restRoot = 34 + 3.4 * Math.sqrt(list.length);
     const hubs = [];
     let kept = 0;
     order.forEach((key) => {
@@ -155,8 +171,8 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
       const hub = { id: `hub:${key}`, type: "hub", key, label: key, leaves: [] };
       if (prev) { hub.x = prev.x; hub.y = prev.y; hub.z = prev.z; }
       nodes.push(hub); hubs.push(hub); byId[hub.id] = hub;
-      links.push({ source: root.id, target: hub.id, rest: restRoot, k: 0.25 });
-      const restHub = 15 + 3 * Math.sqrt(kids.length);
+      links.push({ source: root.id, target: hub.id, rest: restRoot, k: 0.5 });
+      const restHub = 22 + 5 * Math.sqrt(kids.length);
       kids.forEach((e) => {
         const p = !regroup && old[e.id];
         const leaf = { id: e.id, type: "entry", e, hub };
@@ -182,6 +198,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
     if (!w || !hh) return;
     graph.width(w).height(hh);
     bloom.setSize(w, hh);
+    graph.scene().traverse((o) => { if (o.userData && o.userData.label) sizeLabel(o); });
   }
 
   // ---- selection and the shared side panel ----
@@ -228,7 +245,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
     const cam = graph.camera();
     const half = (cam.fov * Math.PI) / 360;
     // Fit the sphere of nodes in the shorter side of the view, with room for the labels under the outer hubs.
-    const dist = (reach * 1.12) / Math.tan(Math.min(half, Math.atan(Math.tan(half) * cam.aspect)));
+    const dist = (reach * 1.1) / Math.tan(Math.min(half, Math.atan(Math.tan(half) * cam.aspect)));
     const p = graph.cameraPosition();
     const len = Math.hypot(p.x, p.y, p.z) || 1;
     graph.cameraPosition({ x: (p.x / len) * dist, y: (p.y / len) * dist, z: (p.z / len) * dist }, { x: 0, y: 0, z: 0 }, reduced ? 0 : 700);
