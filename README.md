@@ -50,12 +50,14 @@ When that happens, selflore says so once ("Third time `src/auth/token.ts` has bi
 |---|---|
 | ask in plain words, or `/selflore recall <question>` | Answers from your notes, with the date, checked against the current code. |
 | `/selflore test [anything]` | A short test on a project (`nebula/v0`), a topic (`react`) or anything in your own words. Say `unfair` to drop a question for good. |
-| `/selflore notes` | Opens your notes in the browser: **List**, **Graph** and **Stats**. In the terminal: `npx selflore notes` (`--all`, `--project <name>`, or `--text`). |
+| `/selflore notes` | Opens your notes in the browser: **Map**, **Notes** and **Stats**. In the terminal: `npx selflore notes` (`--project <name>`, or `--text` for plain text, with `--all` for every week). |
 | `/selflore stats` | Where you get stuck and why, then the results of the tests you chose to take. |
 | `/selflore log` | Write a note by hand. Also covers work done outside Claude Code. |
 | `/selflore focus` | What gets captured: `details`, `design` or `mixed`, globally or per project. |
 
-**The graph.** A 3D heat map of your notes: you → projects (or topics) → notes. Red is where you get stuck, blue is where things are settled, grey is no signal yet. Drag to rotate, pinch or ⌘ + scroll to zoom, click a node to see why it is the colour it is. **Flat** switches to a 2D view that is easier to read; **Labels off** gives you a picture with no project text in it. The 3D renderer ships with selflore; the page loads nothing from the internet.
+**The map.** The page opens on a 3D heat map of all your notes: you → projects (or topics) → notes, with a short "Where you get stuck" list beside it. Colour and size are heat: dim slate where things are settled, through amber, to red where you get stuck, and only a stuck note glows. A small hollow dot has no signal yet. It turns slowly and holds still while your pointer is over it. Drag to rotate, pinch or ⌘ + scroll to zoom, click a dot to see why it is the colour it is. **Flat** switches to a 2D view that is easier to read; **Labels** off gives you a picture with no project text in it. The 3D renderer ships with selflore; the page loads nothing from the internet.
+
+**Notes** is the same notes as text: search, filters, newest or stuck first. Each note opens in place with its answer, code, files and the reasons for its heat.
 
 **Testing from the browser.** **Test me** runs a self-graded test: write your answer, reveal the note, grade yourself. Filter to a project or topic, or search, and the button tests just that. Every grade is saved the moment you click.
 

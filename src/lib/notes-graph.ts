@@ -1,69 +1,62 @@
-// The notes page's graph view: you → hubs (project | topic | kind) → entries, laid out by a small
-// force simulation and drawn on one canvas. Dot colour is heat: red where the user gets stuck, blue
-// where things are settled, grey where there is no signal yet. It is a map, not a grade. The
-// simulation and pan/zoom follow teamlore's scarmap; the rendering is dots instead of cards so a
-// few hundred entries stay readable. This is the flat view; the 3D one (web/graph3d.js) shares the
-// heat scale and the side panel defined here.
+// The notes page's map: you → hubs (project | topic | kind) → notes, laid out by a small force
+// simulation and drawn on one canvas. Dot colour and size are heat: slate where things are settled,
+// through amber, to red where the user gets stuck; a hollow grey dot means no signal yet. It is a
+// map, not a grade. This is the flat view; the 3D one (web/graph3d.js) shares the heat scale and
+// the side panel defined here.
+import { DARK_TOKENS } from "./notes-page-css.js";
 
 export const GRAPH_CSS = String.raw`
-.views { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; }
-.seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 7px; cursor: pointer; }
-.seg button:hover { color: var(--text); }
-.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.views .k { color: var(--faint); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; }
-.views .spacer { flex: 1; }
-.gbar { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin: 14px 0 10px; }
-.legend { display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-left: auto; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
-.legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--c); box-sizing: border-box; }
-.legend i.hollow { background: transparent; border: 2px solid var(--c); }
-.legend i.half { background: linear-gradient(90deg, var(--c) 50%, transparent 50%); border: 2px solid var(--c); }
-.legend i.diamond { border-radius: 1px; transform: rotate(45deg) scale(0.85); }
-.legend i.small { width: 8px; height: 8px; }
-.legend i.ring { background: transparent; border: 1.5px solid var(--c); width: 13px; height: 13px; }
-.legend .heatbar { width: 120px; height: 8px; border-radius: 4px; display: inline-block; }
-.gpanel .counts dt i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--c); box-sizing: border-box; }
-.gpanel .counts dt i.hollow { background: transparent; border: 2px solid var(--c); }
-.gwrap {
-  position: relative; left: 50%; transform: translateX(-50%); width: min(1240px, calc(100vw - 32px));
-  height: min(74vh, 780px); min-height: 440px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
-}
+.gwrap { position: relative; height: clamp(420px, calc(100vh - 148px), 760px); background: var(--stage); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+/* The 3D view always sits on a dark stage: the glow of a stuck note needs it, in either theme. */
+.gwrap.three {${DARK_TOKENS} color: var(--text); }
+.gwrap.three .hdot:not(.none) { background: var(--hd, var(--faint)); }
+.gwrap.three .heatbar { background: var(--gd); }
 .gwrap canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .gwrap canvas[hidden], .gwrap .g3d[hidden] { display: none; }
-/* The 3D view always sits on a dark backdrop: the glow needs it, in either theme. */
-.gwrap.three { background: #07090d; border-color: #1b2029; }
-.gwrap .g3d { position: absolute; inset: 0; }
-.gwrap.three .ghint { color: #9aa3b5; }
-.gwrap.three .gempty { color: #9aa3b5; }
-.gwrap.three .gzoom button { background: rgba(20, 24, 32, 0.85); color: #d5dbe7; border-color: #2a303c; }
-.g3tip { max-width: 320px; font: 12.5px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e6eaf2; background: rgba(12, 15, 21, 0.92); border: 1px solid #2a303c; border-radius: 8px; padding: 6px 9px; }
 .gwrap canvas.over { cursor: pointer; }
 .gwrap canvas.drag { cursor: grabbing; }
-.gzoom { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
-.gzoom button { width: 32px; height: 32px; font: inherit; font-size: 16px; line-height: 1; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 8px; cursor: pointer; }
-.gzoom button:hover { border-color: var(--faint); }
-.ghint { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 13px; pointer-events: none; }
+.gwrap .g3d { position: absolute; inset: 0; transition: opacity 0.2s ease-out; }
+.gwrap .g3d.settling { opacity: 0; transition: none; }
+.gctl { position: absolute; display: flex; gap: 8px; align-items: center; z-index: 2; }
+.gctl.tl { top: 12px; left: 12px; }
+.gctl.tr { top: 12px; right: 12px; }
+.gctl.br { bottom: 12px; right: 12px; flex-direction: column; gap: 4px; }
+.gctl.bl { bottom: 12px; left: 16px; right: 60px; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.gctl .seg, .gctl .btn, .gctl .chip { background: color-mix(in srgb, var(--surface) 90%, transparent); }
+.gctl .seg button[aria-pressed="true"] { background: var(--accent-soft); }
+.legend { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.gcap { color: var(--faint); font-size: 12px; }
+.gcap b { color: var(--muted); font-weight: 600; }
+.ghint { position: absolute; left: 12px; right: 12px; top: 56px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 13px; pointer-events: none; z-index: 2; }
 .ghint button { pointer-events: auto; }
 .gempty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
-.gpanel {
-  position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(400px, calc(100% - 24px)); overflow: auto;
-  background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
-}
-.gpanel .card { margin-bottom: 0; }
-.gpanel .phead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
-.gpanel h3 { margin: 0; font-size: 16px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.gpanel .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
-.gpanel .counts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-size: 13.5px; margin: 0 0 14px; }
+.g3labels { overflow: hidden; }
+.g3l { position: absolute; left: 0; top: 0; display: flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 0 3px var(--stage), 0 0 6px var(--stage), 0 1px 2px var(--stage); opacity: 0; transition: opacity 0.15s ease-out; will-change: transform; }
+.g3l.minor { font-weight: 500; color: var(--muted); }
+.g3l .hdot { width: 6px; height: 6px; }
+.g3tip { max-width: 320px; font-size: 13px; line-height: 1.4; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.gpanel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(400px, calc(100% - 24px)); overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px; box-shadow: var(--shadow); z-index: 3; }
+.gpanel .phead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gpanel .phead h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.gpanel .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+.gpanel .counts { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; margin: 0 0 16px; }
 .gpanel .counts dt { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .gpanel .counts dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
-.gpanel .related { margin-top: 14px; }
-.gpanel .related button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; margin-top: 6px; cursor: pointer; }
-.gpanel .related button:hover { border-color: var(--faint); }
+.gpanel .note { border-top: 0; }
+.gpanel .note > summary { padding-top: 4px; }
+.gpanel .note .body { padding-left: 4px; }
+.gpanel .related { margin-top: 16px; }
+.gpanel .related button { display: block; width: 100%; text-align: left; font-size: 13px; line-height: 1.45; color: var(--text); background: transparent; border: 0; border-top: 1px solid var(--border); padding: 8px 4px; }
+.gpanel .related button:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 960px) {
+  .gwrap { height: min(72vh, 100vw); min-height: 360px; }
+}
 @media (max-width: 640px) {
-  .gwrap { height: 70vh; }
-  .gpanel { top: auto; left: 12px; right: 12px; width: auto; max-height: 62%; }
-  .legend { margin-left: 0; }
+  .gpanel { top: auto; left: 12px; right: 12px; width: auto; max-height: 64%; }
+  .gctl.tl .seg button, .gctl.tr .seg button { padding: 0 8px; }
+  /* A phone has pinch to zoom; keep only "fit", and the one-line legend. */
+  #gzoomin, #gzoomout, .gcap { display: none; }
 }
 `;
 
@@ -71,21 +64,25 @@ export const GRAPH_CSS = String.raw`
 // plus the heat scale and side panel that the 3D graph reuses.
 export const GRAPH_JS = String.raw`
 // The heat scale: one place for the colours, the bands and the group rule (same as heat.ts).
+// It is warm only, and ordered by brightness as well as hue, so it still ranks without colour
+// vision: on the dark stage hotter is brighter, on a light surface hotter is darker.
 var selfloreHeat = (function () {
-  var STOPS = [[0, [47, 123, 255]], [0.45, [139, 92, 246]], [0.7, [239, 68, 95]], [1, [255, 48, 36]]];
-  var HOT = 0.7, WARM = 0.5;
-  function rgb(h) {
+  var DARK = [[0, [96, 106, 133]], [0.3, [124, 119, 104]], [0.5, [163, 125, 58]], [0.7, [219, 119, 41]], [1, [255, 106, 70]]];
+  var LIGHT = [[0, [135, 145, 165]], [0.3, [148, 138, 110]], [0.5, [169, 122, 34]], [0.7, [198, 90, 24]], [1, [205, 45, 29]]];
+  var HOT = 0.7, WARM = 0.5, MIXED = 0.3;
+  function rgb(h, light) {
+    var stops = light ? LIGHT : DARK;
     h = Math.max(0, Math.min(1, h));
-    for (var i = 1; i < STOPS.length; i++) {
-      if (h <= STOPS[i][0]) {
-        var a = STOPS[i - 1], b = STOPS[i], t = (h - a[0]) / (b[0] - a[0]);
+    for (var i = 1; i < stops.length; i++) {
+      if (h <= stops[i][0]) {
+        var a = stops[i - 1], b = stops[i], t = (h - a[0]) / (b[0] - a[0]);
         return [0, 1, 2].map(function (k) { return Math.round(a[1][k] + (b[1][k] - a[1][k]) * t); });
       }
     }
-    return STOPS[STOPS.length - 1][1];
+    return stops[stops.length - 1][1];
   }
-  function color(h, alpha) { var c = rgb(h); return alpha == null ? "rgb(" + c.join(",") + ")" : "rgba(" + c.join(",") + "," + alpha + ")"; }
-  function band(h) { return h == null ? "none" : h >= HOT ? "stuck" : h >= WARM ? "warm" : "settled"; }
+  function color(h, alpha, light) { var c = rgb(h, light); return alpha == null ? "rgb(" + c.join(",") + ")" : "rgba(" + c.join(",") + "," + alpha + ")"; }
+  function band(h) { return h == null ? "none" : h >= HOT ? "stuck" : h >= WARM ? "warm" : h >= MIXED ? "mixed" : "settled"; }
   // A group leans toward its hottest note, so one real trouble spot shows from a distance.
   function group(values) {
     var known = values.filter(function (v) { return v != null; });
@@ -94,9 +91,19 @@ var selfloreHeat = (function () {
     known.forEach(function (v) { sum += v; if (v > max) max = v; });
     return 0.6 * (sum / known.length) + 0.4 * max;
   }
-  function gradient() { return "linear-gradient(90deg, " + [0, 0.25, 0.5, 0.75, 1].map(function (v) { return color(v); }).join(", ") + ")"; }
-  return { HOT: HOT, WARM: WARM, rgb: rgb, color: color, band: band, group: group, gradient: gradient,
-    BANDS: [["stuck", "Where you get stuck", 0.92], ["warm", "Warm", 0.6], ["settled", "Settled", 0.12], ["none", "No signal yet", null]] };
+  function gradient(light) { return "linear-gradient(90deg, " + [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1].map(function (v) { return color(v, null, light); }).join(", ") + ")"; }
+  function lightTheme() {
+    if (document.documentElement.getAttribute("data-theme") === "light") return true;
+    return !(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+  /** A heat dot for the page: both colour sets ride along, and the stylesheet picks one. */
+  function dot(h, heat) {
+    var i = h("i", { class: "hdot" + (heat == null ? " none" : ""), "aria-hidden": "true" });
+    if (heat != null) { i.style.setProperty("--hd", color(heat)); i.style.setProperty("--hl", color(heat, null, true)); }
+    return i;
+  }
+  return { HOT: HOT, WARM: WARM, MIXED: MIXED, rgb: rgb, color: color, band: band, group: group, gradient: gradient, lightTheme: lightTheme, dot: dot,
+    BANDS: [["stuck", "Stuck", 0.92], ["warm", "Warm", 0.6], ["mixed", "Mostly settled", 0.4], ["settled", "Settled", 0.08], ["none", "No signal yet", null]] };
 })();
 
 /**
@@ -108,86 +115,76 @@ function selfloreGraphPanel(opts, panel, node, api) {
   var h = opts.h;
   panel.textContent = ""; panel.hidden = false;
   function head(title) {
-    return h("div", { class: "phead" }, h("h3", { text: title }), h("button", { class: "btn quiet", "aria-label": "Close", text: "✕", onclick: api.close }));
+    return h("div", { class: "phead" }, h("h2", { text: title }), h("button", { class: "btn quiet icon", "aria-label": "Close", onclick: api.close }, opts.icon("x")));
   }
-  function dot(heat) {
-    var i = h("i", { class: heat == null ? "hollow" : "" });
-    i.style.setProperty("--c", heat == null ? "var(--faint)" : selfloreHeat.color(heat));
-    return i;
+  function related(title, list) {
+    var box = h("div", { class: "related" }, h("div", { class: "label", text: title }));
+    list.forEach(function (m) { var b = h("button", { onclick: function () { api.selectEntry(m.id); } }); opts.rich(b, m.testable); box.appendChild(b); });
+    return box;
   }
   if (node.type === "entry") {
-    var e = node.e;
     panel.appendChild(head("Note"));
-    panel.appendChild(opts.card(e));
-    var why = h("ul", { class: "heatwhy" });
-    why.style.setProperty("--c", e.heat == null ? "var(--faint)" : selfloreHeat.color(e.heat));
-    if (e.heat == null) why.appendChild(h("li", { text: "No signal yet: nothing here has been asked about, tested or fought with." }));
-    else (e.heat_why || []).forEach(function (w) { why.appendChild(h("li", { text: w.charAt(0).toUpperCase() + w.slice(1) })); });
-    panel.appendChild(why);
-    if (node.related && node.related.length) {
-      var rel = h("div", { class: "related" }, h("div", { class: "label", text: "Related" }));
-      node.related.forEach(function (m) { rel.appendChild(h("button", { text: m.testable, onclick: function () { api.selectEntry(m.id); } })); });
-      panel.appendChild(rel);
-    }
+    panel.appendChild(opts.card(node.e));
+    if (node.related && node.related.length) panel.appendChild(related("Related", node.related));
     return;
   }
-  var list = node.entries, total = list.length, counts = { stuck: 0, warm: 0, settled: 0, none: 0 };
+  var list = node.entries, total = list.length, counts = { stuck: 0, warm: 0, mixed: 0, settled: 0, none: 0 };
   list.forEach(function (e) { counts[selfloreHeat.band(e.heat)]++; });
   panel.appendChild(head(node.label));
   panel.appendChild(h("p", { class: "sub", text: total + (total === 1 ? " note" : " notes") + (counts.stuck ? " · you get stuck on " + counts.stuck : "") }));
   var dl = h("dl", { class: "counts" });
   selfloreHeat.BANDS.forEach(function (row) {
-    dl.appendChild(h("dt", null, dot(row[2]), row[1]));
+    if (!counts[row[0]]) return;
+    dl.appendChild(h("dt", null, selfloreHeat.dot(h, row[2]), row[1]));
     dl.appendChild(h("dd", { text: String(counts[row[0]]) }));
   });
   panel.appendChild(dl);
   var actions = h("div", { class: "actions" });
   var scope = node.group === "project" ? { project: node.key } : node.group === "skill" ? { skill: node.key } : null;
   var n = scope && opts.canTest ? opts.clusterCount(scope) : 0;
-  if (n) actions.appendChild(h("button", { class: "btn primary", text: "Test this cluster · " + n, onclick: function () { opts.onTest(scope); } }));
-  actions.appendChild(h("button", { class: "btn", text: "Show in list", onclick: function () { opts.onFilter(node.group, node.key); } }));
+  if (n) actions.appendChild(h("button", { class: "btn primary", text: n === 1 ? "Test this note" : "Test these " + n + " notes", onclick: function () { opts.onTest(scope); } }));
+  actions.appendChild(h("button", { class: "btn", text: "Show in Notes", onclick: function () { opts.onFilter(node.group, node.key); } }));
   panel.appendChild(actions);
   if (scope && opts.canTest && !n) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything has been asked and passed." }));
   var hottest = list.filter(function (e) { return e.heat != null && e.heat >= selfloreHeat.WARM; }).sort(function (a, b) { return b.heat - a.heat; }).slice(0, 4);
-  if (hottest.length) {
-    var rel2 = h("div", { class: "related" }, h("div", { class: "label", text: "Hottest here" }));
-    hottest.forEach(function (m) { rel2.appendChild(h("button", { text: m.testable, onclick: function () { api.selectEntry(m.id); } })); });
-    panel.appendChild(rel2);
-  }
+  if (hottest.length) panel.appendChild(related("Hottest here", hottest));
 }
 
 function selfloreGraph(opts) {
   var h = opts.h;
   var wrap = opts.wrap, canvas = opts.canvas, panel = opts.panel, emptyEl = opts.empty;
   var ctx = canvas.getContext("2d");
+  var FONT = "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
   // ---- simulation constants (tuned for dots, not cards) ----
   var REPULSION = 900, GRAVITY = 0.012, DAMPING = 0.82, ALPHA_DECAY = 0.985, ALPHA_MIN = 0.02;
   var SPRING_ROOT = 0.03, SPRING_HUB = 0.05, SPRING_LINK = 0.012, REST_LINK = 46, COLLIDE_PAD = 3;
   var CHARGE = { root: 5, hub: 6, entry: 1 }; // hubs push each other hard: their labels need the room
 
-  var nodes = [], edges = [], byId = {}, adj = {}, hubs = [], root = null;
+  var nodes = [], edges = [], byId = {}, adj = {}, hubs = [], named = {}, root = null;
   var signature = "", group = "project";
-  var alpha = 0, fitted = false, running = false, anim = null;
+  var alpha = 0, running = false, anim = null;
   var touched = false; // the user panned, zoomed or dragged: stop auto-fitting until the data changes
+  var labelsOn = true;
   var view = { x: 0, y: 0, k: 1 };
   var width = 0, height = 0, dpr = 1;
   var hover = null, selected = null, drag = null, panning = false, moved = false, last = { x: 0, y: 0 };
-  var colors = {};
+  var colors = {}, light = false;
 
-  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function cssVar(name) { return getComputedStyle(wrap).getPropertyValue(name).trim(); }
   function readColors() {
-    ["--bg", "--surface", "--text", "--muted", "--faint", "--border", "--accent"].forEach(function (v) { colors[v] = cssVar(v) || "#888"; });
+    ["--stage", "--text", "--muted", "--faint", "--border", "--border-strong", "--accent"].forEach(function (v) { colors[v] = cssVar(v) || "#888"; });
+    light = selfloreHeat.lightTheme();
   }
 
-  function hubRadius(n) { return 6 + Math.min(13, Math.sqrt(n) * 2); }
+  function hubRadius(n) { return 6 + Math.min(8, Math.sqrt(n) * 1.4); }
 
   /** Rebuild the graph for a set of entries. Nodes that survive keep their positions. */
   function setData(entries, mode) {
     var list = entries.filter(function (e) { return e.status !== "suppressed"; });
     readColors();
     var sig = mode + "|" + list.map(function (e) { return e.id; }).join(",");
-    if (sig === signature) { list.forEach(function (e) { if (byId[e.id]) byId[e.id].e = e; }); tallyHubs(); draw(); return; }
+    if (sig === signature) { list.forEach(function (e) { if (byId[e.id]) byId[e.id].e = e; }); tally(); draw(); return; }
     var old = byId, regroup = mode !== group;
     signature = sig; group = mode;
     nodes = []; edges = []; byId = {}; adj = {}; hubs = [];
@@ -195,7 +192,7 @@ function selfloreGraph(opts) {
     if (selected && (selected.type !== "entry" || !list.some(function (e) { return e.id === selected.id; }))) closePanel();
 
     emptyEl.hidden = list.length > 0;
-    root = { id: "__root__", type: "root", label: "you", x: 0, y: 0, vx: 0, vy: 0, r: 9, pinned: true };
+    root = { id: "__root__", type: "root", label: "you", x: 0, y: 0, vx: 0, vy: 0, r: 7, pinned: true };
     nodes.push(root);
     if (!list.length) { alpha = 0; draw(); return; }
 
@@ -242,17 +239,27 @@ function selfloreGraph(opts) {
       (adj[b.id] = adj[b.id] || {})[a.id] = true;
     });
 
-    tallyHubs();
-    // Mostly the same nodes (a filter changed): settle gently instead of re-exploding.
-    var fresh = kept < list.length * 0.6;
-    alpha = fresh ? 1 : 0.4;
-    fitted = false; touched = false;
-    if (fresh) for (var t = 0; t < 60; t++) tick();
-    kick();
+    tally();
+    touched = false;
+    if (kept < list.length * 0.6) {
+      // A new layout: settle it out of sight and fit once, so the first thing drawn is the finished map.
+      alpha = 1;
+      for (var t = 0; t < 320 && alpha >= ALPHA_MIN; t++) tick();
+      fit(true);
+    } else {
+      // Mostly the same notes (a filter changed): settle gently, then fit.
+      alpha = 0.4;
+      kick();
+    }
   }
 
-  function tallyHubs() {
+  /** Hub heat, and the few hottest notes that get their name on the map. */
+  function tally() {
     hubs.forEach(function (hub) { hub.heat = selfloreHeat.group(hub.leaves.map(function (n) { return n.e.heat; })); });
+    named = {};
+    nodes.filter(function (n) { return n.type === "entry" && n.e.heat != null && n.e.heat >= selfloreHeat.HOT; })
+      .sort(function (a, b) { return b.e.heat - a.e.heat || (a.id < b.id ? -1 : 1); }).slice(0, 4)
+      .forEach(function (n, i) { named[n.id] = i + 1; });
   }
 
   function tick() {
@@ -311,6 +318,8 @@ function selfloreGraph(opts) {
   function sx(n) { return n.x * view.k + view.x; }
   function sy(n) { return n.y * view.k + view.y; }
   function sr(n) { return Math.max(n.type === "entry" ? 2.5 : 5, n.r * Math.min(2.2, Math.max(0.55, view.k))); }
+  /** A note's drawn radius: size repeats what colour says, so the map reads without colour vision. */
+  function er(n) { var ht = n.e.heat; return sr(n) * (ht == null ? 0.7 : 0.8 + ht * 0.7); }
 
   function lit() {
     // The node under the pointer (or the selected one) plus its neighbourhood.
@@ -326,16 +335,32 @@ function selfloreGraph(opts) {
 
   function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 
-  function label(text, x, y, strong) {
-    ctx.font = (strong ? "600 12px " : "11.5px ") + "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    var w = ctx.measureText(text).width;
-    ctx.globalAlpha *= 0.86;
-    ctx.fillStyle = colors["--surface"];
-    ctx.fillRect(x - w / 2 - 4, y - 2, w + 8, 17);
-    ctx.globalAlpha /= 0.86;
-    ctx.fillStyle = strong ? colors["--text"] : colors["--muted"];
-    ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText(text, x, y);
+  /** Draw the labels that fit, most important first: a label never lands on another one. */
+  function drawLabels(list) {
+    var placed = [];
+    list.sort(function (a, b) { return a.rank - b.rank; }).forEach(function (l) {
+      ctx.font = (l.strong ? "600 12px " : "12px ") + FONT;
+      var w = ctx.measureText(l.text).width + (l.heat === undefined ? 0 : 12);
+      var box = { x: l.x - w / 2 - 4, y: l.y - 2, w: w + 8, h: 18 };
+      var clash = l.rank > 0 && placed.some(function (p) { return box.x < p.x + p.w && p.x < box.x + box.w && box.y < p.y + p.h && p.y < box.y + box.h; });
+      if (clash) return;
+      placed.push(box);
+      ctx.globalAlpha = l.alpha * 0.88;
+      ctx.fillStyle = colors["--stage"];
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+      ctx.globalAlpha = l.alpha;
+      var tx = l.x - w / 2;
+      if (l.heat !== undefined) {
+        ctx.beginPath(); ctx.arc(tx + 3, l.y + 7, 3, 0, Math.PI * 2);
+        if (l.heat == null) { ctx.lineWidth = 1.2; ctx.strokeStyle = colors["--faint"]; ctx.stroke(); }
+        else { ctx.fillStyle = selfloreHeat.color(l.heat, null, light); ctx.fill(); }
+        tx += 12;
+      }
+      ctx.fillStyle = l.strong ? colors["--text"] : colors["--muted"];
+      ctx.textAlign = "left"; ctx.textBaseline = "top";
+      ctx.fillText(l.text, tx, l.y);
+    });
+    ctx.globalAlpha = 1;
   }
 
   function draw() {
@@ -343,18 +368,20 @@ function selfloreGraph(opts) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     var on = lit(), i, n;
-    // Naming every dot of a 40-entry hub is noise; name neighbours only when an entry has the focus.
+    // Naming every dot of a 40-note hub is noise; name neighbours only when a note has the focus.
     var nameLit = on && (hover || selected).type === "entry";
 
     for (i = 0; i < edges.length; i++) {
       var e = edges[i];
       var hot = on && on[e.a.id] && on[e.b.id];
+      // The links between related notes only show around the note in focus: all at once they are a web.
+      if (e.link && !hot) continue;
       ctx.beginPath();
       ctx.setLineDash(e.link ? [4, 4] : []);
       ctx.moveTo(sx(e.a), sy(e.a)); ctx.lineTo(sx(e.b), sy(e.b));
-      ctx.lineWidth = hot ? 1.8 : 1;
-      ctx.strokeStyle = hot ? colors["--accent"] : colors[e.link ? "--faint" : "--border"];
-      ctx.globalAlpha = on && !hot ? 0.12 : (e.link ? 0.7 : 1);
+      ctx.lineWidth = hot ? 1.6 : 1;
+      ctx.strokeStyle = hot ? colors["--accent"] : colors["--border-strong"];
+      ctx.globalAlpha = on && !hot ? 0.3 : 1;
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -362,59 +389,57 @@ function selfloreGraph(opts) {
     for (i = 0; i < nodes.length; i++) {
       n = nodes[i];
       var x = sx(n), y = sy(n), r = sr(n);
-      ctx.globalAlpha = on && !on[n.id] && n !== root ? 0.18 : 1;
+      ctx.globalAlpha = on && !on[n.id] && n !== root ? 0.22 : 1;
       if (n.type === "entry") {
         var ht = n.e.heat;
-        // Size and fill repeat what colour says, so the map still reads without colour vision:
-        // no signal = small hollow ring; settled = small disc; the hotter, the bigger, with a glow.
+        r = er(n);
         if (ht == null) {
-          r *= 0.72;
+          // No signal: a small hollow ring.
           ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fillStyle = colors["--surface"]; ctx.fill();
+          ctx.fillStyle = colors["--stage"]; ctx.fill();
           ctx.lineWidth = 1.4; ctx.strokeStyle = colors["--faint"]; ctx.stroke();
         } else {
-          r *= 0.85 + ht * 0.6;
-          var c = selfloreHeat.color(ht);
-          if (ht >= selfloreHeat.HOT) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fillStyle = selfloreHeat.color(ht, 0.22); ctx.fill(); }
+          // Only a stuck note gets a halo.
+          if (ht >= selfloreHeat.HOT) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fillStyle = selfloreHeat.color(ht, 0.24, light); ctx.fill(); }
           ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--surface"]; ctx.stroke();
+          ctx.fillStyle = selfloreHeat.color(ht, null, light); ctx.fill();
+          ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--stage"]; ctx.stroke();
         }
         if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
       } else {
-        // A hub's ring is the heat of its notes: the hottest area of a codebase shows from a distance.
-        var hc = n.type === "hub" && n.heat != null ? selfloreHeat.color(n.heat) : null;
+        // Hubs are neutral rings: colour belongs to the notes. A hub's own heat is the dot in its label.
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = n.type === "root" ? colors["--text"] : colors["--surface"]; ctx.fill();
-        ctx.lineWidth = hc ? 3.5 : 2;
-        ctx.strokeStyle = hc || colors["--faint"];
-        ctx.stroke();
+        ctx.fillStyle = n.type === "root" ? colors["--text"] : colors["--stage"]; ctx.fill();
+        if (n.type === "hub") { ctx.lineWidth = 1.5; ctx.strokeStyle = colors["--faint"]; ctx.stroke(); }
         if (n === selected || n === hover) { ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = colors["--text"]; ctx.stroke(); }
       }
     }
 
-    // Labels: hubs always, entries when zoomed in or lit.
+    // Labels: hubs and the hottest notes always, other notes when zoomed in or lit.
+    var labels = [];
     for (i = 0; i < nodes.length; i++) {
       n = nodes[i];
       var dim = on && !on[n.id] && n !== root;
+      var focus = n === hover || n === selected;
       if (n.type === "entry") {
-        var show = n === hover || n === selected || (!dim && (view.k >= 1.7 || (nameLit && on[n.id])));
+        var show = focus || (!dim && labelsOn && (named[n.id] || view.k >= 1.7 || (nameLit && on[n.id])));
         if (!show) continue;
-        ctx.globalAlpha = 1;
-        label(truncate(n.e.testable, n === hover || n === selected ? 72 : 38), sx(n), sy(n) + sr(n) + 5, n === hover || n === selected);
+        labels.push({ text: truncate(n.e.testable, focus ? 72 : 38), x: sx(n), y: sy(n) + er(n) + 6, strong: focus, alpha: 1, rank: focus ? 0 : named[n.id] ? 200 + named[n.id] : 400 });
       } else {
-        ctx.globalAlpha = dim ? 0.25 : 1;
-        label(n.type === "hub" ? truncate(n.label, 30) + " · " + n.leaves.length : n.label, sx(n), sy(n) + sr(n) + 6, true);
+        if (!labelsOn && !focus) continue;
+        labels.push({
+          text: n.type === "hub" ? truncate(n.label, 30) + " · " + n.leaves.length : n.label, x: sx(n), y: sy(n) + sr(n) + 6, strong: true,
+          heat: n.type === "hub" ? n.heat : undefined, alpha: dim ? 0.3 : 1, rank: focus ? 0 : n.type === "root" ? 1 : 100 - Math.min(90, n.leaves.length),
+        });
       }
     }
-    ctx.globalAlpha = 1;
+    drawLabels(labels);
   }
 
   function frame() {
     if (alpha >= ALPHA_MIN) {
       tick();
-      if (!fitted && alpha < 0.3) { fitted = true; fit(); }
-      // The layout keeps spreading after the first fit; fit again once it has settled.
-      if (alpha < ALPHA_MIN && !touched) fit();
+      if (alpha < ALPHA_MIN && !touched) fit(false);
     }
     if (anim) anim();
     draw();
@@ -429,22 +454,25 @@ function selfloreGraph(opts) {
     var s = { x: view.x, y: view.y, k: view.k }, t0 = performance.now();
     anim = function () {
       var t = Math.min(1, (performance.now() - t0) / 400);
-      var e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      var e = 1 - Math.pow(1 - t, 4);
       view.x = s.x + (tx - s.x) * e; view.y = s.y + (ty - s.y) * e; view.k = s.k + (tk - s.k) * e;
       if (t >= 1) anim = null;
     };
     kick();
   }
-  function fit() {
-    if (!width || nodes.length < 2) { view = { x: width / 2, y: height / 2, k: 1 }; draw(); return; }
+  /** Frame every node, leaving room for the controls in the corners and the labels under the hubs. */
+  function fit(now) {
+    if (!width) return;
+    if (nodes.length < 2) { view = { x: width / 2, y: height / 2, k: 1 }; draw(); return; }
     var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     nodes.forEach(function (n) {
       minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
-      minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r + 22);
+      minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r);
     });
-    var pad = 48;
-    var k = clamp(Math.min((width - pad * 2) / Math.max(1, maxX - minX), (height - pad * 2) / Math.max(1, maxY - minY)), 0.15, 1.6);
-    animateTo(width / 2 - ((minX + maxX) / 2) * k, height / 2 - ((minY + maxY) / 2) * k, k);
+    var padX = 56, top = 60, bottom = 84;
+    var k = clamp(Math.min((width - padX * 2) / Math.max(1, maxX - minX), (height - top - bottom) / Math.max(1, maxY - minY)), 0.15, 1.6);
+    var tx = width / 2 - ((minX + maxX) / 2) * k, ty = top + (height - top - bottom) / 2 - ((minY + maxY) / 2) * k;
+    if (now) { anim = null; view = { x: tx, y: ty, k: k }; draw(); } else animateTo(tx, ty, k);
   }
   function zoomBy(factor, cx, cy) {
     var k = clamp(view.k * factor, 0.15, 4);
@@ -456,11 +484,11 @@ function selfloreGraph(opts) {
   function resize() {
     var w = wrap.clientWidth, hh = wrap.clientHeight;
     if (!w || !hh) return;
-    var first = !width;
+    var first = !width, same = w === width && hh === height;
     dpr = window.devicePixelRatio || 1;
     width = w; height = hh;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr);
-    if (first) { view = { x: w / 2, y: hh / 2, k: 1 }; fitted = false; if (alpha < ALPHA_MIN) fit(); }
+    if (first || (!same && !touched)) fit(true);
     draw(); kick();
   }
 
@@ -545,7 +573,11 @@ function selfloreGraph(opts) {
 
   return {
     setData: setData, resize: resize, closePanel: closePanel, hasPanel: function () { return !panel.hidden; },
-    zoom: function (factor) { touched = true; zoomBy(factor, width / 2, height / 2); }, fit: fit,
+    zoom: function (factor) { touched = true; zoomBy(factor, width / 2, height / 2); },
+    fit: function () { touched = false; fit(false); },
+    setLabels: function (on) { labelsOn = !!on; draw(); },
+    /** Open the hub with this key, if the current grouping has one. */
+    focus: function (key) { var n = byId["hub:" + key]; if (n) select(n); return !!n; },
   };
 }
 `;

@@ -8,7 +8,7 @@ const USAGE = `selflore — your agent wrote it, selflore remembers why
 usage:
   npx selflore init              install skill + hooks, run onboarding (re-run to change answers)
   npx selflore init --yes        non-interactive; keep existing config or use defaults
-  npx selflore notes             open your notes in the browser: list, 3D heat map, stats (--all, --project <name>, --text)
+  npx selflore notes             open your notes in the browser: 3D heat map, notes, stats (--project <name>; --text [--all] for plain text)
   npx selflore focus [mode]      show or set what gets captured: details | design | mixed
                                  --balance design|balanced|details (mixed), --project (this repo only), --reset
   npx selflore retag             propose real topics for entries still tagged "architecture"/"debugging" (changes nothing)

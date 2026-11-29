@@ -77,3 +77,20 @@ describe("notes page", () => {
     expect((await notesCmd({ text: true }, now)).out).toMatch(/^selflore notes — week of 2026-09-28/);
   });
 });
+
+describe("notes page script", () => {
+  it("parses, and the page opens on the map with nothing loaded from elsewhere", async () => {
+    const vm = await import("node:vm");
+    const { GRAPH_JS } = await import("../src/lib/notes-graph.js");
+    const { PAGE_JS } = await import("../src/lib/notes-page-js.js");
+    // A syntax error in either script would leave the page blank; compiling catches it here.
+    expect(() => new vm.Script(GRAPH_JS + PAGE_JS)).not.toThrow();
+    // The scripts are embedded as plain text: a template literal or a closing tag would break the page.
+    expect(GRAPH_JS + PAGE_JS).not.toMatch(/`|<\/script/);
+
+    const html = renderNotesHtml({ generated_at: now.toISOString(), week_start: "2026-09-28", rating: 5, keep_sharp: [], entries: [] });
+    expect(html).toContain('<button data-view="graph" aria-pressed="true">Map</button>');
+    expect(html).toContain('<button data-range="all" aria-pressed="true">All time</button>');
+    expect(html).not.toMatch(/border-left:\s*\d+px solid/); // no side-stripe cards
+  });
+});
