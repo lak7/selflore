@@ -1,0 +1,868 @@
+Made-up notes for the selflore demo (`npm run demo`). Nothing here comes from a real project.
+
+Each note starts with a header line:
+  === <project> | d=<captured this many days ago> | <kind> <level> <origin> | <heat profile> [| changed]
+then `topics:`, `paths:` and `q:` lines, then the body (prose, optionally one fenced snippet).
+
+Heat profiles (the seeder turns them into signals and test results):
+  stuck  asked three times, three fail → fix loops in its files, missed in a test
+  hot    asked again a week or more later, plus a loop
+  warm   only how it was captured (you asked for the explanation, or it came out of a bug fix)
+  mixed  missed in a test, then answered right
+  cool   its files were edited twice without trouble
+  solid  answered right twice, and edited without trouble
+  none   no signal
+
+`changed` edits the note's first file after capture, so recall reports that the code has moved on.
+
+=== acme/checkout | d=44 | bug detail bugfix | stuck
+topics: stripe, webhooks, idempotency
+paths: src/webhooks/dedupe.ts, src/webhooks/stripe.ts
+q: Stripe retries a webhook when our handler is slow. Why did dedupe move from an in-memory Set to a `processed_events` table, and what went wrong with refunds before the move?
+Two API instances sit behind the load balancer and each kept its own Set of seen event ids. A retry that landed on the other instance was treated as new, so a slow `charge.refunded` handler refunded the customer twice. The table makes the insert itself the lock: the handler only does the work when its insert created the row, and the insert shares a transaction with the work, so a crash halfway leaves no row behind and the retry is processed normally.
+
+```ts
+const { rowCount } = await tx.query(
+  `INSERT INTO processed_events (event_id) VALUES ($1)
+   ON CONFLICT (event_id) DO NOTHING`,
+  [event.id],
+);
+if (rowCount === 0) return res.status(200).end(); // a retry: already handled
+await handle(event, tx);
+```
+
+=== acme/checkout | d=38 | bug detail bugfix | stuck
+topics: stripe, webhooks, signatures
+paths: src/webhooks/router.ts, src/middleware/raw-body.ts
+q: Every Stripe webhook started failing signature verification after `express.json()` was moved to the top of the app. Why, and why is the webhook route mounted before the JSON parser?
+Stripe signs the exact bytes it sent. `express.json()` parses the body and throws the bytes away, and re-serialising the object does not give the same string back (key order, spacing, unicode escapes), so the HMAC never matches. The webhook route has to see the raw Buffer, so it is mounted first with `express.raw`, and the JSON parser is added after it for every other route.
+
+```ts
+app.post("/webhooks/stripe", express.raw({ type: "application/json" }), (req, res) => {
+  const event = stripe.webhooks.constructEvent(req.body, req.header("stripe-signature")!, WEBHOOK_SECRET);
+  return handleEvent(event, res);
+});
+app.use(express.json()); // everything else
+```
+
+=== acme/checkout | d=33 | decision design asked | hot
+topics: stripe, webhooks, ordering
+paths: src/webhooks/subscription.ts
+q: Stripe does not promise webhook order, and we saw `invoice.paid` arrive before `customer.subscription.created`. How does the subscription handler stay correct without trusting the order events arrive in?
+The handler treats an event as a hint that something changed, not as the new state. It takes the subscription id from the event, fetches the subscription from the Stripe API and writes what the API says. Two events in the wrong order then both write the same, current state. The cost is one API call per event, which is fine at our volume. What was rejected: buffering events and sorting by `created`, because two events can share a second and a buffer delays every update.
+
+```ts
+export async function onSubscriptionEvent(event: Stripe.Event, tx: Tx) {
+  const id = (event.data.object as { subscription?: string; id: string }).subscription ?? event.data.object.id;
+  const fresh = await stripe.subscriptions.retrieve(id); // the truth, whatever order events came in
+  await upsertSubscription(tx, fresh);
+}
+```
+
+=== acme/checkout | d=12 | decision design asked | warm
+topics: stripe, idempotency
+paths: src/payments/charge.ts
+q: The idempotency key we send when creating a charge is built from the order id and the attempt number, not a random UUID. What would a random UUID break?
+A random key is new on every call, so it only protects a retry made by the same in-memory request. Our retries come from a job queue: the worker can die after Stripe accepted the charge but before we saved the result, and the job runs again from the start. With `order:<id>:attempt:<n>` the second run sends the same key and Stripe returns the first charge instead of making another. The attempt number only goes up when the customer deliberately tries again with a new card.
+
+```ts
+const charge = await stripe.paymentIntents.create(
+  { amount: order.totalCents, currency: order.currency, customer: order.stripeCustomerId, confirm: true },
+  { idempotencyKey: `order:${order.id}:attempt:${order.paymentAttempt}` },
+);
+```
+
+=== acme/checkout | d=36 | pattern detail write | mixed
+topics: postgres, queues, locking
+paths: src/workers/payouts.ts
+q: Four payout workers poll the same `payouts` table. What does `FOR UPDATE SKIP LOCKED` do in the claim query, and what happens if you drop `SKIP LOCKED`?
+`FOR UPDATE` locks the rows a worker selected until its transaction ends. `SKIP LOCKED` tells the other workers to pass over locked rows and take the next ones, so four workers each get different payouts. Without it they all queue up behind the first worker's lock and then, when it commits, re-check the same rows: the table still works but the workers run one at a time. Without any lock, two workers can pay the same payout.
+
+```ts
+const { rows } = await tx.query(`
+  SELECT id FROM payouts
+  WHERE status = 'pending' AND run_after <= now()
+  ORDER BY run_after
+  LIMIT 20
+  FOR UPDATE SKIP LOCKED`);
+```
+
+=== acme/checkout | d=27 | pattern detail write | cool
+topics: postgres, migrations
+paths: migrations/0042_add_currency.sql, scripts/backfill-currency.ts
+q: Adding `currency NOT NULL` to the 40-million-row `orders` table was done in three steps over two deploys. What are the steps, and what would the one-line `ALTER TABLE ... NOT NULL DEFAULT` version have risked?
+On our Postgres version a plain `SET NOT NULL` scans the whole table while holding a lock that blocks every write, which is minutes of failed checkouts. The safe order: add the column as nullable (instant), backfill in batches of 5,000 so no transaction is long, then add a `CHECK (currency IS NOT NULL) NOT VALID` constraint and `VALIDATE` it. Validation scans the table but only blocks schema changes, not reads or writes.
+
+```sql
+ALTER TABLE orders ADD COLUMN currency text;
+-- backfill runs from scripts/backfill-currency.ts, 5,000 rows per transaction
+ALTER TABLE orders ADD CONSTRAINT orders_currency_set CHECK (currency IS NOT NULL) NOT VALID;
+ALTER TABLE orders VALIDATE CONSTRAINT orders_currency_set;
+```
+
+=== acme/checkout | d=40 | decision design write | solid
+topics: postgres, indexes
+paths: migrations/0038_open_orders_idx.sql
+q: The index for "this customer's open orders" is a partial index. Why is it better here than a normal index on `(customer_id, status)`?
+Only about 2% of orders are open, and the dashboard only ever asks for open ones. A partial index stores just those rows, so it is around fifty times smaller, stays in memory, and costs nothing to maintain when a closed order is updated. The catch: the query has to repeat the condition exactly (`status = 'open'`), or the planner will not use the index.
+
+```sql
+CREATE INDEX CONCURRENTLY orders_open_by_customer
+  ON orders (customer_id, created_at DESC)
+  WHERE status = 'open';
+```
+
+=== acme/checkout | d=21 | pattern detail write | solid
+topics: typescript, money
+paths: src/lib/money.ts
+q: Amounts are integer minor units behind a branded `Cents` type. What two bugs does that rule out?
+Floats cannot hold most decimal amounts exactly (`0.1 + 0.2`), so totals drift by a cent. Integers in the smallest unit do not drift. The brand stops a plain `number` (a quantity, a dollar amount typed by an admin) from being passed where money is expected: the only way to get a `Cents` is through `cents()` or `fromDecimal()`, which round once, in one place.
+
+```ts
+export type Cents = number & { readonly __brand: "Cents" };
+export const cents = (n: number): Cents => {
+  if (!Number.isInteger(n)) throw new Error(`not whole cents: ${n}`);
+  return n as Cents;
+};
+export const fromDecimal = (amount: string): Cents => cents(Math.round(Number(amount) * 100));
+```
+
+=== acme/checkout | d=9 | decision design asked | warm
+topics: stripe, refunds, data modelling
+paths: src/payments/refund.ts
+q: Partial refunds are stored as their own rows in `refunds`, and `orders` has no `refunded_amount` column. Why not keep a running total on the order?
+A running total is one number that two things can update at once: a support agent refunding in the dashboard and a `charge.refunded` webhook. Whoever writes last wins and the total is wrong. Rows are append-only, each with the Stripe refund id as a unique key, so the same refund arriving twice is a no-op and the total is always `SUM(amount)`. It also keeps who refunded what and when, which finance asked for.
+
+=== acme/checkout | d=30 | pattern detail write | none
+topics: kubernetes, graceful shutdown, node
+paths: src/server.ts
+q: On SIGTERM the server stops accepting connections and waits up to 25 seconds before exiting. Why 25, and what did deploys look like before this handler existed?
+Kubernetes sends SIGTERM, waits `terminationGracePeriodSeconds` (30 here) and then kills the process. Before the handler, Node exited at once and every request in flight got a connection reset, which showed up as a burst of failed checkouts on each deploy. 25 seconds leaves room to finish slow payment calls and still close the database pool before the hard kill.
+
+```ts
+process.on("SIGTERM", () => {
+  server.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 25_000).unref(); // the kill comes at 30 s
+});
+```
+
+=== acme/checkout | d=24 | decision design write | cool
+topics: stripe, testing
+paths: test/helpers/stripe.ts
+q: Payment tests run against recorded Stripe responses, not Stripe's test mode. What did that fix, and what can it no longer catch?
+Test mode made the suite slow (a network call per test), flaky when Stripe rate-limited CI, and impossible to run offline. Recorded fixtures are fast and deterministic. What they miss is Stripe changing its API or our account settings, so one nightly job still runs the ten most important flows against real test mode and re-records the fixtures when a response shape changes.
+
+=== acme/checkout | d=31 | bug detail bugfix | hot
+topics: postgres, connection pool
+paths: src/db/pool.ts, src/payments/capture.ts
+q: Under load every request started timing out with "timeout acquiring a connection", while Postgres itself was almost idle. What was holding the connections?
+`capturePayment` opened a transaction and then awaited a Stripe API call inside it. Each in-flight capture held one of the 10 pooled connections for the full two seconds Stripe took, doing nothing, so ten slow captures starved every other query. The fix was to call Stripe first and open the transaction only to write the result. The rule that came out of it: never await the network while holding a transaction.
+
+```ts
+// before: the connection sat idle while Stripe answered
+// await db.tx(async (tx) => { const pi = await stripe.paymentIntents.capture(id); await save(tx, pi); });
+
+const pi = await stripe.paymentIntents.capture(id);
+await db.tx((tx) => save(tx, pi));
+```
+
+=== acme/web | d=42 | bug detail bugfix | stuck | changed
+topics: nextjs, caching, revalidation
+paths: lib/cache-tags.ts, app/products/[id]/page.tsx
+q: An admin changed a price and the product page kept showing the old one for up to an hour. Which cache was serving it, and why is `revalidateTag` the fix and not a shorter `revalidate` time?
+The page fetches the product with `fetch`, and Next stores that response in its data cache on the server, across requests and users. `revalidate: 3600` meant an hour of stale price. A shorter time only shrinks the window and adds load for every product that did not change. Tagging the fetch with `product:<id>` and calling `revalidateTag` from the admin save action throws away exactly that one entry at the moment the price changes.
+
+```ts
+export const productTag = (id: string) => `product:${id}`;
+
+// app/products/[id]/page.tsx
+const product = await fetch(`${API}/products/${id}`, { next: { tags: [productTag(id)] } }).then((r) => r.json());
+
+// app/admin/actions.ts, after saving
+revalidateTag(productTag(id));
+```
+
+=== acme/web | d=29 | bug detail bugfix | hot
+topics: nextjs, caching, rendering
+paths: app/cart/page.tsx
+q: The cart page showed one user's cart to another user in production but never in development. What made Next treat a per-user page as static?
+At build time nothing in the page read anything request-specific: the cart id came from a helper that swallowed the "no cookies during build" error and returned a default. With no dynamic input, Next rendered the page once and served that HTML to everyone. Development renders on every request, so it never showed. Reading `cookies()` directly in the page makes it dynamic, and the helper no longer catches that error.
+
+```tsx
+export default async function CartPage() {
+  const cartId = (await cookies()).get("cart")?.value; // reading cookies opts the page out of static rendering
+  if (!cartId) return <EmptyCart />;
+  return <Cart cart={await getCart(cartId)} />;
+}
+```
+
+=== acme/web | d=11 | bug detail bugfix | warm
+topics: react, hydration
+paths: components/OrderDate.tsx
+q: `OrderDate` caused "Text content does not match server-rendered HTML". Why does formatting a date do that, and what did the fix change?
+The server formatted the date in UTC with its own locale, and the browser formatted it again in the user's time zone and locale. The two strings differed, and React will not accept markup that changes between the server render and the first client render. The fix renders a fixed ISO date on both sides first and switches to the local format in an effect, after hydration.
+
+```tsx
+export function OrderDate({ iso }: { iso: string }) {
+  const [text, setText] = useState(iso.slice(0, 10)); // same on server and client
+  useEffect(() => setText(new Date(iso).toLocaleString()), [iso]);
+  return <time dateTime={iso}>{text}</time>;
+}
+```
+
+=== acme/web | d=35 | pattern detail write | solid
+topics: react, optimistic updates
+paths: components/AddToCart.tsx
+q: "Add to cart" updates the badge at once with `useOptimistic`. What does the user see if the server action fails, and why is no rollback code needed?
+The optimistic value only lives while the action is pending. When the action ends, React drops it and renders from the real state again. On success the real cart already has the item; on failure it does not, so the badge goes back by itself and the error message is shown. Hand-written rollback was where the old version had its bugs: two quick clicks could roll back to the wrong count.
+
+```tsx
+const [count, addOptimistic] = useOptimistic(cart.count, (n: number, by: number) => n + by);
+async function add() {
+  addOptimistic(1);
+  const result = await addToCart(productId);
+  if (!result.ok) setError(result.message);
+}
+```
+
+=== acme/web | d=26 | decision design write | cool
+topics: auth, sessions, cookies
+paths: lib/session.ts
+q: The session cookie is `SameSite=Lax`, not `Strict`. What broke with `Strict`?
+With `Strict` the browser withholds the cookie on any navigation that starts on another site. Coming back from Stripe Checkout is exactly that, so customers landed on the order confirmation page logged out and saw "order not found". `Lax` sends the cookie on top-level GET navigations and still withholds it on cross-site POSTs, which is the part that protects against request forgery.
+
+```ts
+cookies().set("session", token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
+```
+
+=== acme/web | d=34 | concept design asked | hot
+topics: auth, middleware, edge runtime
+paths: middleware.ts
+q: The middleware only checks the session token's signature and expiry. Why does it not look the session up in the database, and where does that check happen?
+Middleware runs on the edge runtime before every matched request: there is no Node `crypto`, no TCP database driver, and whatever it does is added to every page load. So it does the cheap check that needs no I/O (verify the JWT with `jose`) and redirects obvious non-sessions to login. The real check, that the session still exists and the user is not disabled, happens once in the root layout on the server.
+
+```ts
+export async function middleware(req: NextRequest) {
+  const token = req.cookies.get("session")?.value;
+  try {
+    await jwtVerify(token ?? "", SECRET); // signature and expiry only
+    return NextResponse.next();
+  } catch {
+    return NextResponse.redirect(new URL("/login", req.url));
+  }
+}
+export const config = { matcher: ["/account/:path*", "/admin/:path*"] };
+```
+
+=== acme/web | d=19 | pattern detail write | none
+topics: tailwind, design tokens
+paths: tailwind.config.ts, app/globals.css
+q: Colours are CSS variables that the Tailwind config points at. What does that buy over putting hex values in the config?
+Dark mode and the two partner themes change the variables in one place, at runtime, with no second set of classes: `bg-surface` stays `bg-surface` in every theme. Hex values in the config are fixed at build time, so each theme would need its own `dark:` variant on every element.
+
+```ts
+export default {
+  theme: { extend: { colors: { surface: "rgb(var(--surface) / <alpha-value>)", ink: "rgb(var(--ink) / <alpha-value>)" } } },
+} satisfies Config;
+```
+
+=== acme/web | d=37 | bug detail bugfix | mixed
+topics: react, performance, rendering
+paths: app/admin/orders/OrdersTable.tsx
+q: Typing in the admin orders search box lagged by half a second with 2,000 rows. What was re-rendering, and what do `useDeferredValue` and `memo` each do in the fix?
+The search text lived in the same component as the table, so every keystroke re-rendered all 2,000 rows before the input could repaint. `useDeferredValue` lets the input update immediately and filter with a slightly older value at lower priority. `memo` on the row means a row whose order did not change is skipped entirely. Either one alone was not enough: deferring without memo still did the full render, just later.
+
+```tsx
+const [query, setQuery] = useState("");
+const deferred = useDeferredValue(query);
+const rows = useMemo(() => orders.filter((o) => matches(o, deferred)), [orders, deferred]);
+// <OrderRow> is wrapped in memo()
+```
+
+=== acme/web | d=8 | concept design asked | warm
+topics: nextjs, server actions, auth
+paths: app/admin/actions.ts
+q: The admin page is behind a login. Why does every server action in `app/admin/actions.ts` still call `requireAdmin()` itself?
+A server action is a public POST endpoint with a generated id. Hiding the button, or protecting the page that renders it, does not protect the endpoint: anyone who has the id can call it directly. The layout check only runs when the page renders. So each action checks the session and role itself, first thing.
+
+```ts
+"use server";
+export async function setPrice(id: string, cents: number) {
+  await requireAdmin(); // the page's own check does not cover this endpoint
+  await db.product.update({ where: { id }, data: { priceCents: cents } });
+  revalidateTag(productTag(id));
+}
+```
+
+=== acme/web | d=17 | pattern detail write | cool
+topics: nextjs, images
+paths: components/ProductImage.tsx
+q: Product thumbnails in the grid were downloading 1,600-pixel-wide images. What was missing from `next/image`?
+Without `sizes`, a responsive image is assumed to be as wide as the viewport, so the browser picks the largest candidate. The grid shows each image at a quarter of the width on desktop and half on mobile; saying so lets the browser pick a file that is about a quarter of the bytes.
+
+```tsx
+<Image src={src} alt={alt} fill sizes="(min-width: 1024px) 25vw, 50vw" />
+```
+
+=== acme/web | d=23 | pattern detail write | cool
+topics: typescript, zod, forms
+paths: lib/schemas/address.ts
+q: One zod schema is used by the address form and by the server action that saves it. What went wrong when the two had separate validation?
+The form allowed a 10-character postcode and the server rejected anything over 8, so some customers could not check out and the form showed no error. One schema, imported by both, cannot drift. The TypeScript type is inferred from it, so there is no third copy either.
+
+```ts
+export const Address = z.object({
+  line1: z.string().min(1).max(120),
+  city: z.string().min(1).max(80),
+  postcode: z.string().min(3).max(10),
+  country: z.string().length(2),
+});
+export type Address = z.infer<typeof Address>;
+```
+
+=== pulse/ingest | d=46 | bug detail bugfix | stuck
+topics: kafka, consumer groups, rebalancing
+paths: ingest/consumer.py
+q: The consumer kept reprocessing the same batch and the group rebalanced every few minutes. Which timeout was being hit, and why did a smaller `max_poll_records` fix it?
+Kafka expects `poll()` to be called again within `max.poll.interval.ms` (5 minutes). A batch of 500 events with a slow enrichment call took longer, so the broker decided the consumer was dead, took its partitions away and gave them to another consumer, which started from the last committed offset: the same batch. Then the first consumer finished, failed to commit and rejoined. Fetching 50 records at a time keeps each loop well under the limit.
+
+```python
+consumer = KafkaConsumer(
+    "events",
+    group_id="ingest",
+    enable_auto_commit=False,
+    max_poll_records=50,           # a batch must finish well inside max_poll_interval_ms
+    max_poll_interval_ms=300_000,
+)
+```
+
+=== pulse/ingest | d=39 | decision design asked | warm
+topics: kafka, offsets, delivery guarantees
+paths: ingest/commit.py
+q: Offsets are committed by hand after a batch is written, not auto-committed. What did auto-commit lose, and what does committing afterwards require of the sink?
+Auto-commit commits on a timer, whether or not the events fetched so far have been written. A crash between the commit and the write lost those events for good. Committing after the write turns that into the opposite failure: a crash between the write and the commit replays the batch. So delivery is at-least-once, and the sink has to accept the same event twice without counting it twice, which it does by event id.
+
+```python
+for batch in batches(consumer):
+    sink.write(batch)        # idempotent: keyed on event_id
+    consumer.commit()        # only now is the batch safe to forget
+```
+
+=== pulse/ingest | d=14 | decision design asked | warm
+topics: kafka, partitioning
+paths: ingest/producer.py
+q: Events are keyed by `account_id`. What does the key guarantee, and what problem did the largest customer cause?
+Kafka only keeps order inside a partition, and the key decides the partition. Keying by account means one account's events are always read in the order they were sent, which the sessioniser depends on. The cost is skew: one customer sends 30% of all traffic, so one partition is always behind. That account's key is now `account_id:user_id`, since its events only need order per user.
+
+```python
+def partition_key(event: Event) -> bytes:
+    if event.account_id in HIGH_VOLUME_ACCOUNTS:
+        return f"{event.account_id}:{event.user_id}".encode()
+    return event.account_id.encode()
+```
+
+=== pulse/ingest | d=41 | pattern detail write | mixed
+topics: redis, rate limiting
+paths: ingest/ratelimit.py, ingest/lua/sliding_window.lua
+q: The API rate limit is a sliding window in a Redis sorted set, run as a Lua script. What does the old fixed-window counter let through, and why Lua?
+A fixed window resets on the minute, so a client can send its full quota at 12:00:59 and again at 12:01:00: double the limit in two seconds. The sliding window stores each request's timestamp and counts the last 60 seconds from now. The steps (drop old entries, count, add) must not interleave between two requests, and a Lua script runs as one atomic step on the server.
+
+```lua
+local key, now, window, limit = KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+redis.call("ZREMRANGEBYSCORE", key, 0, now - window)
+if redis.call("ZCARD", key) >= limit then return 0 end
+redis.call("ZADD", key, now, ARGV[4])
+redis.call("PEXPIRE", key, window)
+return 1
+```
+
+=== pulse/ingest | d=25 | pattern detail write | cool
+topics: python, asyncio, concurrency
+paths: ingest/enrich.py
+q: `enrich_all` runs under a semaphore of 20. What happened when it was a bare `asyncio.gather` over the whole batch?
+`gather` starts every coroutine at once, so a batch of 5,000 opened 5,000 connections to the enrichment API, which answered with 429s and then timeouts. The semaphore lets 20 run at a time and the rest wait their turn. Everything is still scheduled in one `gather`, so results come back in order.
+
+```python
+async def enrich_all(events: list[Event]) -> list[Event]:
+    gate = asyncio.Semaphore(20)
+
+    async def one(e: Event) -> Event:
+        async with gate:
+            return await enrich(e)
+
+    return await asyncio.gather(*(one(e) for e in events))
+```
+
+=== pulse/ingest | d=43 | concept design write | solid
+topics: clickhouse, deduplication
+paths: sql/events.sql
+q: `events` is a `ReplacingMergeTree`. Why can a query still see the same event twice, and what are the two ways to read it correctly?
+ClickHouse removes duplicates only when it merges parts in the background, at a time it chooses. Until then both rows exist. So the engine guarantees duplicates go away eventually, not that a query never sees them. Reading correctly means either `FINAL`, which de-duplicates at query time and is slower, or grouping by the key and taking `argMax(col, version)`, which is what the dashboards do.
+
+```sql
+CREATE TABLE events (
+  event_id   UUID,
+  account_id String,
+  ts         DateTime64(3),
+  payload    String,
+  version    UInt64
+) ENGINE = ReplacingMergeTree(version)
+ORDER BY (account_id, event_id);
+```
+
+=== pulse/ingest | d=20 | decision design write | cool
+topics: python, pydantic, validation
+paths: ingest/models.py
+q: Incoming events are validated with pydantic once, at the consumer, and passed around as plain dataclasses after that. Why not pydantic models everywhere?
+Validation is the expensive part, and it was running four times per event as models were rebuilt between stages. An event that passed at the edge cannot become invalid in memory. Frozen dataclasses inside make that explicit and cut CPU per event by about a third.
+
+=== pulse/ingest | d=10 | bug detail bugfix | warm
+topics: redis, distributed locks
+paths: ingest/lock.py
+q: The nightly rollup ran twice at the same time even though it takes a Redis lock. How did one job end up releasing the other job's lock?
+The lock had a 60-second expiry and the rollup sometimes took 90. Job A's lock expired, job B took it, then A finished and ran `DEL lock`, which deleted B's lock, and a third job started. The release now checks that the stored token is still its own before deleting, in one Lua step, and the job extends its lock while it works.
+
+```python
+RELEASE = """
+if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end
+return 0
+"""
+
+def acquire(r, name: str, ttl_ms: int) -> str | None:
+    token = secrets.token_hex(16)
+    return token if r.set(name, token, nx=True, px=ttl_ms) else None
+```
+
+=== pulse/ingest | d=32 | bug detail bugfix | hot
+topics: python, asyncio, backpressure
+paths: ingest/pipeline.py
+q: The ingest process was OOM-killed whenever ClickHouse slowed down. What changed with `asyncio.Queue(maxsize=10_000)`?
+The reader put events on an unbounded queue as fast as Kafka delivered them. When the writer slowed, the queue just grew until the container hit its memory limit. With a bound, `await queue.put()` blocks when the queue is full, the reader stops polling, and the backlog stays in Kafka, which is built to hold it. Slow downstream now means lag, not a crash.
+
+```python
+queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=10_000)
+
+async def reader():
+    async for event in consume():
+        await queue.put(event)   # blocks when the writer is behind: that is the backpressure
+```
+
+=== pulse/ingest | d=18 | decision design write | none
+topics: kafka, observability, alerting
+paths: ops/alerts.yaml
+q: The pipeline's main alert is consumer lag over 5 minutes, and the CPU alert was removed. Why is lag the better signal?
+Lag measures the thing users notice: how old the newest data on their dashboard is. CPU was high during healthy catch-up and normal during the worst outage, when the consumer was stuck waiting on a dead dependency. Lag covers both cases, and it is one number per consumer group.
+
+```yaml
+- alert: IngestLagHigh
+  expr: max(kafka_consumergroup_lag_seconds{group="ingest"}) > 300
+  for: 5m
+  labels: { severity: page }
+```
+
+=== pulse/ingest | d=28 | bug detail bugfix | cool
+topics: clickhouse, batching
+paths: ingest/sink.py
+q: ClickHouse started rejecting inserts with "Too many parts". What was the sink doing wrong, and what are the two flush conditions now?
+Every insert creates a new part on disk, and the sink inserted each event on its own: thousands of tiny parts per minute, faster than background merges could combine them. The sink now buffers and flushes when it has 50,000 rows or 2 seconds have passed, whichever comes first, so a quiet period still gets written promptly.
+
+```python
+async def run(self):
+    while True:
+        batch = await self.take(max_rows=50_000, max_wait=2.0)
+        if batch:
+            await self.client.insert("events", batch)
+```
+
+=== pulse/mobile | d=13 | decision design asked | warm
+topics: react native, offline sync
+paths: src/sync/outbox.ts
+q: Edits made offline go into an `outbox` table in SQLite and are replayed in order when the connection comes back. Why do the ids have to be generated on the phone?
+The app has to show a new note at once and let the user edit it again before the server has ever heard of it. If the server assigned ids, the second edit would have nothing to refer to. A UUID made on the device is the note's id everywhere from the first moment, and it also makes replay safe: sending the same create twice hits the same id and is ignored.
+
+```ts
+export async function enqueue(op: Mutation) {
+  await db.runAsync("INSERT INTO outbox (id, kind, payload, created_at) VALUES (?, ?, ?, ?)", [
+    uuidv4(), op.kind, JSON.stringify(op.payload), Date.now(),
+  ]);
+  void flush(); // no-op while offline
+}
+```
+
+=== pulse/mobile | d=30 | decision design asked | hot
+topics: react native, offline sync, conflicts
+paths: src/sync/merge.ts
+q: Two devices edit the same note offline. The merge is last-write-wins per field, using the time the server received each edit. Why per field, and why not the device's own clock?
+Per record, the later device would overwrite everything, including a title the other device changed and it never touched. Per field, only real collisions lose one side. The device clock cannot be trusted: one test phone was set a day ahead and its edits won every conflict for 24 hours. The server stamps each edit when it arrives, so "last" means the same thing for everyone.
+
+```ts
+export function merge(server: Note, incoming: FieldEdit[], receivedAt: number): Note {
+  const next = { ...server, stamps: { ...server.stamps } };
+  for (const edit of incoming) {
+    if ((server.stamps[edit.field] ?? 0) > receivedAt) continue; // a newer write is already there
+    next[edit.field] = edit.value;
+    next.stamps[edit.field] = receivedAt;
+  }
+  return next;
+}
+```
+
+=== pulse/mobile | d=7 | bug detail write | none
+topics: react native, navigation, deep links
+paths: src/navigation/linking.ts
+q: Opening a deep link from a cold start landed on the login screen, even for a logged-in user. What was the order problem?
+The link was handled as soon as navigation mounted, before the stored session had been read from secure storage. At that moment the user looked logged out, so the guard sent them to login and the link was dropped. The link is now held until auth state has loaded and is replayed afterwards.
+
+=== pulse/mobile | d=6 | pattern detail dependency | none
+topics: react native, expo, push notifications
+paths: src/push/register.ts
+q: The app sends its push token to the server on every launch, not just after the permission prompt. Why?
+The token is not permanent. It can change after an app restore, a reinstall or an OS update, and the old one silently stops delivering. Registering on each launch costs one small request and means the server always has the current token; the server replaces the token for that device id, so there are no duplicates.
+
+```ts
+export async function registerPush(deviceId: string) {
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== "granted") return;
+  const { data: token } = await Notifications.getExpoPushTokenAsync();
+  await api.put(`/devices/${deviceId}/push-token`, { token });
+}
+```
+
+=== pulse/mobile | d=9 | bug detail bugfix | warm
+topics: react native, lists, performance
+paths: src/screens/Feed.tsx
+q: The feed showed blank cells while scrolling fast. What do `getItemLayout` and a stable `keyExtractor` each fix?
+Without `getItemLayout` the list has to render a row to learn its height, so a fast scroll outruns it and shows blanks. Rows are a fixed 88 points, so the list can be told where every row is in advance. Keys were array indexes, so inserting one item at the top made every row look new and re-mount; keying on the post id lets existing rows be reused.
+
+```tsx
+<FlatList
+  data={posts}
+  keyExtractor={(p) => p.id}
+  getItemLayout={(_, i) => ({ length: 88, offset: 88 * i, index: i })}
+  renderItem={renderPost}
+  windowSize={7}
+/>
+```
+
+=== pulse/mobile | d=5 | concept detail write | none
+topics: react native, react query, caching
+paths: src/api/client.ts
+q: In the query client, `staleTime` is 30 seconds and `gcTime` is 24 hours. What does each one control?
+`staleTime` is how long fetched data is trusted: within it, showing a screen does not refetch. `gcTime` is how long unused data is kept at all. A long `gcTime` is what lets the app open offline and show yesterday's data straight away, while the short `staleTime` still refreshes it as soon as there is a connection.
+
+```ts
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, gcTime: 24 * 60 * 60 * 1000, retry: 2 } },
+});
+```
+
+=== pulse/mobile | d=22 | decision design write | cool
+topics: react native, secure storage, auth
+paths: src/auth/tokens.ts
+q: The refresh token is kept in the Keychain / Keystore, and only the short-lived access token is in memory. Why not AsyncStorage for both?
+AsyncStorage is a plain file in the app's sandbox: readable from a device backup or on a rooted phone. A refresh token is good for 60 days, so leaking it is leaking the account. Secure storage is encrypted by the OS and tied to the device. The access token lasts 15 minutes and is never written anywhere.
+
+```ts
+export const saveRefreshToken = (token: string) =>
+  SecureStore.setItemAsync("refresh_token", token, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK });
+export const readRefreshToken = () => SecureStore.getItemAsync("refresh_token");
+```
+
+=== pulse/mobile | d=33 | bug detail bugfix | mixed
+topics: auth, token refresh, concurrency
+paths: src/api/refresh.ts
+q: When the access token expired, the app sometimes logged the user out. What happens when five requests get a 401 at once, and how does sharing one promise fix it?
+Each of the five started its own refresh with the same refresh token. The server rotates refresh tokens, so the first call succeeded and the other four presented a token that had just been retired, which the server treats as theft and answers by ending the session. Now the first 401 starts the refresh and stores the promise; the others await that same promise and retry with the new token.
+
+```ts
+let refreshing: Promise<string> | null = null;
+
+export function refreshAccessToken(): Promise<string> {
+  refreshing ??= doRefresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+```
+
+=== pulse/mobile | d=4 | pattern detail dependency | none
+topics: typescript, openapi
+paths: src/api/schema.d.ts
+q: API types in the app are generated from the server's OpenAPI file in CI, and hand-written response types were deleted. What bug class does that remove?
+The hand-written types said what the app hoped the server returned. When the server renamed `avatar_url` to `avatarUrl`, everything still compiled and profile pictures vanished in production. Generated types change when the server does, so the same rename is now a compile error in the pull request.
+
+=== infra/deploy | d=45 | pattern detail write | solid
+topics: docker, build cache
+paths: docker/Dockerfile
+q: The Dockerfile copies `package.json` and the lockfile and runs `npm ci` before it copies the source. What does that order save?
+Docker reuses a layer when the files copied before it are unchanged. Source changes on every commit, dependencies rarely. With the manifests copied first, the `npm ci` layer is reused on almost every build, and a build drops from four minutes to about forty seconds. Copy everything first and any source edit reinstalls every dependency.
+
+```dockerfile
+FROM node:22-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+```
+
+=== infra/deploy | d=44 | pattern detail write | solid
+topics: docker, multi-stage builds, security
+paths: docker/Dockerfile.api
+q: The API image is built in one stage and run from another, as a non-root user. What is left out of the final image, and why does that matter?
+The build stage has the compiler, dev dependencies and the full source. The final stage copies only the built output and production dependencies, so the image is a third of the size and has far fewer packages to patch. Running as `node` instead of root means a bug that lets an attacker run code in the container does not also give them root on the filesystem.
+
+```dockerfile
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/node_modules ./node_modules
+USER node
+CMD ["node", "dist/server.js"]
+```
+
+=== infra/deploy | d=26 | pattern detail write | cool
+topics: github actions, ci
+paths: .github/workflows/ci.yml
+q: The CI workflow has a `concurrency` block with `cancel-in-progress`. What was the queue like without it?
+Pushing three commits in a row started three full runs, and the two older ones were testing code nobody would merge. At busy times a pull request waited 25 minutes for a runner. With one group per branch, a new push cancels the run before it. `main` is excluded so every merged commit still gets its own result.
+
+```yaml
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+```
+
+=== infra/deploy | d=24 | decision design write | cool
+topics: github actions, aws, secrets
+paths: .github/workflows/deploy.yml
+q: The deploy workflow has no AWS keys in its secrets. How does it authenticate, and what is better about it?
+GitHub issues the job a short-lived signed token saying which repository and branch it is running for. AWS is configured to trust that issuer and hands back temporary credentials for one role, valid for an hour. There is no long-lived key to leak or rotate, and the role's trust policy only accepts `main` of this repository, so a fork or a feature branch cannot deploy.
+
+```yaml
+permissions:
+  id-token: write
+  contents: read
+steps:
+  - uses: aws-actions/configure-aws-credentials@v4
+    with:
+      role-to-assume: arn:aws:iam::123456789012:role/deploy-prod
+      aws-region: eu-west-1
+```
+
+=== infra/deploy | d=38 | bug design bugfix | mixed
+topics: kubernetes, health checks
+paths: k8s/api/deployment.yaml
+q: A two-minute database blip turned into a twenty-minute outage because of the liveness probe. What was it checking, and what should each probe check?
+The liveness probe called `/health`, which ran a database query. When the database slowed, every pod failed liveness and Kubernetes restarted all of them at once. Restarting fixed nothing and the cold pods then stampeded the recovering database. Liveness should only answer "is this process stuck?", with no dependencies. Readiness answers "can it serve right now?" and may check the database: failing it takes the pod out of the load balancer without killing it.
+
+```yaml
+livenessProbe:
+  httpGet: { path: /livez, port: 3000 }    # the process only: no database
+  periodSeconds: 10
+readinessProbe:
+  httpGet: { path: /readyz, port: 3000 }   # checks the database
+  periodSeconds: 5
+  failureThreshold: 3
+```
+
+=== infra/deploy | d=12 | bug detail bugfix | warm
+topics: kubernetes, memory limits, node
+paths: k8s/api/resources.yaml
+q: The API pods were OOMKilled at a 512 MB limit while Node reported plenty of free heap. Why did Node not collect garbage in time?
+Node sized its heap from the machine's memory, not the container's limit, so it believed it had gigabytes and was in no hurry to collect. The kernel enforces the limit and killed the process at 512 MB. Setting `--max-old-space-size` to about 75% of the limit makes Node collect before the kernel steps in; the remaining quarter is for buffers and memory outside the heap.
+
+```yaml
+resources:
+  requests: { memory: 384Mi, cpu: 250m }
+  limits: { memory: 512Mi }
+env:
+  - name: NODE_OPTIONS
+    value: --max-old-space-size=384
+```
+
+=== infra/deploy | d=20 | decision design write | none
+topics: terraform, state
+paths: terraform/backend.tf
+q: Terraform state is in S3 with a lock table, one state file per environment. What does each of those two choices prevent?
+The lock stops two applies from running at once and writing over each other's state, which leaves Terraform believing in resources that do not exist. Separate state per environment limits the damage of a mistake: a bad apply in staging cannot touch production's resources, because they are not in the file it is working from.
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket         = "acme-terraform-state"
+    key            = "prod/terraform.tfstate"
+    region         = "eu-west-1"
+    dynamodb_table = "terraform-locks"
+    encrypt        = true
+  }
+}
+```
+
+=== infra/deploy | d=29 | decision design write | cool
+topics: postgres, backups
+paths: ops/runbooks/restore.md
+q: Besides nightly snapshots, the database archives its WAL continuously, and a restore is rehearsed every month. What does each add?
+A snapshot alone can only go back to last night, so a bad migration at 5 pm would cost a day of orders. With the WAL archived, the database can be restored to any second, for example one minute before the migration. The rehearsal is there because a backup nobody has restored is a guess: the first drill found the archive bucket's retention was 3 days, too short to reach the previous snapshot.
+
+=== infra/deploy | d=35 | bug detail bugfix | mixed
+topics: kubernetes, cert-manager, tls
+paths: k8s/cert-manager/issuer.yaml
+q: Certificate renewal failed silently for weeks and the certificate expired. Why could the HTTP-01 challenge not complete, and why does DNS-01 not have the problem?
+For HTTP-01, Let's Encrypt fetches a token over plain HTTP on port 80. The load balancer had been changed to redirect all HTTP to HTTPS, onto a host where the challenge path was not routed, so the check got a 404. DNS-01 proves ownership with a TXT record instead: no inbound traffic, no dependence on the load balancer, and it can issue wildcard certificates. An alert now fires when a certificate has under 14 days left.
+
+```yaml
+solvers:
+  - dns01:
+      route53:
+        region: eu-west-1
+        hostedZoneID: Z0123456789ABCDEFGHIJ
+```
+
+=== infra/deploy | d=16 | bug detail write | none
+topics: nginx, timeouts
+paths: nginx/api.conf
+q: CSV exports failed with a 504 at exactly 60 seconds although the API finished the work. Where did the 60 come from?
+60 seconds is nginx's default `proxy_read_timeout`: how long it waits between two reads from the upstream. The export sent nothing until the whole file was ready, so nginx gave up and closed the connection while the API kept working. The export route has a longer timeout now, and the API streams rows as it produces them, which resets the timer.
+
+```nginx
+location /api/exports/ {
+  proxy_pass http://api;
+  proxy_read_timeout 300s;
+  proxy_buffering off;
+}
+```
+
+=== side/voicebot | d=36 | concept design asked | hot
+topics: websockets, audio streaming
+paths: server/stream.ts
+q: When the caller interrupts the bot, it keeps talking for another second or two. Where is that audio, and what has to happen on barge-in besides stopping the TTS request?
+Speech is generated faster than real time, so audio that was already sent is sitting in the client's playback buffer. Cancelling the TTS request stops new audio but does nothing about what is queued. On barge-in the server sends a `clear` message and the client empties its buffer; the server also records how much the caller actually heard, so the model's history does not include words that were never played.
+
+```ts
+function onBargeIn(call: Call) {
+  call.tts?.abort();                                   // stop making audio
+  call.socket.send(JSON.stringify({ type: "clear" })); // drop what the client has queued
+  call.history.truncateAssistantAt(call.playedMs);     // remember only what was heard
+}
+```
+
+=== side/voicebot | d=15 | concept design asked | warm
+topics: llm, prompt caching
+paths: server/prompt.ts
+q: The prompt puts the long, fixed instructions first and the caller's details and the conversation last. What does that order have to do with cost and latency?
+Prompt caching reuses a prefix: everything up to the first byte that differs from an earlier request. With the fixed instructions and tool definitions first, every turn of every call shares a 3,000-token prefix that is read from cache, which is cheaper and faster to first token. Putting the caller's name or the current time at the top would make the prefix differ per call and cache nothing.
+
+```ts
+export function buildMessages(call: Call) {
+  return [
+    { role: "system", content: STATIC_INSTRUCTIONS },      // identical for every call: cached
+    { role: "system", content: callerContext(call) },      // differs per call
+    ...call.history.messages,                              // grows per turn
+  ];
+}
+```
+
+=== side/voicebot | d=40 | bug detail bugfix | stuck
+topics: websockets, reconnect, backoff
+paths: client/socket.ts
+q: After each deploy, every client reconnected in the same second and took the server down again. What do exponential backoff and jitter each contribute, and what does the sequence number do?
+Backoff spaces out one client's retries: 1 s, 2 s, 4 s, up to 30. But all clients were dropped at the same moment, so they all retried at the same moments too. Jitter picks a random delay up to the backoff value, which spreads the herd across the window. On reconnect the client sends the last sequence number it received, and the server replays only what came after, so nothing is lost or played twice.
+
+```ts
+function scheduleReconnect() {
+  const cap = Math.min(30_000, 1000 * 2 ** attempt++);
+  setTimeout(connect, Math.random() * cap); // full jitter
+}
+function connect() {
+  socket = new WebSocket(`${URL}?resume=${lastSeq}`);
+  socket.onopen = () => (attempt = 0);
+  socket.onclose = scheduleReconnect;
+}
+```
+
+=== side/voicebot | d=18 | pattern detail write | cool
+topics: audio, voice activity detection
+paths: server/vad.ts
+q: The voice activity detector waits 300 ms of silence before it says the caller has stopped. What goes wrong at 100 ms, and at 800 ms?
+At 100 ms every pause for breath or mid-sentence "um" ends the turn, and the bot talks over the caller. At 800 ms the bot never interrupts but every reply feels slow, because that wait is added to each turn before anything else starts. 300 ms was picked by listening to recordings; it is the first thing to tune per language.
+
+```ts
+const HANGOVER_MS = 300;
+export function update(vad: Vad, frame: Frame): "speech" | "end" | null {
+  if (frame.energy > vad.threshold) return (vad.silentMs = 0), "speech";
+  vad.silentMs += frame.ms;
+  return vad.silentMs >= HANGOVER_MS ? "end" : null;
+}
+```
+
+=== side/voicebot | d=27 | pattern detail write | cool
+topics: llm, tool calls, validation
+paths: server/tools.ts
+q: Tool-call arguments from the model are parsed with a schema, and a failure is sent back to the model as the tool's result. Why not throw?
+The model sometimes sends a date as "next Tuesday" or leaves out a required field. Throwing ended the call with an error. Returning the validation message as the tool result lets the model see what was wrong and call again with fixed arguments, which it does on the next turn almost every time. The call goes on and the caller hears a short pause.
+
+```ts
+export async function runTool(name: string, rawArgs: unknown) {
+  const tool = TOOLS[name];
+  const parsed = tool.schema.safeParse(rawArgs);
+  if (!parsed.success) return { error: `invalid arguments: ${parsed.error.message}` };
+  return tool.run(parsed.data);
+}
+```
+
+=== side/voicebot | d=34 | decision design write | mixed
+topics: llm, text to speech, latency
+paths: server/tts.ts
+q: Speech starts as soon as the model has produced its first full sentence. Why sentence boundaries, and not each token or the whole reply?
+Waiting for the whole reply added one to three seconds of silence before the bot spoke. Sending each token gave the voice no idea how the sentence ends, so the intonation was flat and words were cut oddly. A sentence is the smallest piece that sounds right, and the first one is usually ready in about 300 ms. The rest is synthesised while the first is playing.
+
+```ts
+for await (const token of llmStream) {
+  buffer += token;
+  const end = buffer.search(/[.!?]\s/);
+  if (end === -1) continue;
+  speak(buffer.slice(0, end + 1));
+  buffer = buffer.slice(end + 2);
+}
+```
+
+=== side/voicebot | d=8 | concept detail write | none
+topics: webrtc, nat traversal
+paths: client/rtc.ts
+q: The ICE configuration lists a TURN server as well as STUN. When is TURN used, and why not send everything through it?
+STUN only helps two peers discover their public addresses and connect directly. On strict corporate networks and some mobile carriers that direct path is blocked, and about one call in ten could not connect at all. TURN relays the audio through our server, which always works. It is the fallback and not the default because every relayed call costs bandwidth and adds a hop of delay.
+
+=== side/voicebot | d=10 | decision design asked | warm
+topics: llm, context window, summarisation
+paths: server/memory.ts
+q: On long calls the bot keeps the last six turns word for word and replaces everything older with a running summary. Why not send the full transcript every turn?
+Latency grows with prompt length, and a voice call feels every extra 100 ms. A 20-minute call was sending 9,000 tokens per turn. The summary keeps the facts that matter (name, the problem, what was already tried) in a few hundred tokens, and the recent turns stay exact because that is where "as I just said" refers to. The summary is updated in the background, never on the reply path.
+
+```ts
+export function contextFor(call: Call) {
+  const recent = call.turns.slice(-6);
+  return call.summary ? [{ role: "system", content: `Earlier in this call: ${call.summary}` }, ...recent] : recent;
+}
+```
+
+=== side/voicebot | d=42 | decision design write | solid
+topics: typescript, state machines
+paths: server/call-state.ts
+q: A call's state is one explicit state machine (idle, listening, thinking, speaking) and not a set of booleans. What bug made that worth the rewrite?
+With `isListening`, `isSpeaking` and `isThinking` as separate flags, a barge-in during a tool call left two of them true, and the bot both listened and spoke, answering its own echo. One state value cannot be two things at once, and the transition table says which events are legal in each state, so an unexpected event is ignored and logged.
+
+```ts
+type State = "idle" | "listening" | "thinking" | "speaking";
+const NEXT: Record<State, Partial<Record<CallEvent, State>>> = {
+  idle: { connect: "listening" },
+  listening: { speechEnd: "thinking" },
+  thinking: { firstAudio: "speaking", bargeIn: "listening" },
+  speaking: { done: "listening", bargeIn: "listening" },
+};
+export const transition = (s: State, e: CallEvent): State => NEXT[s][e] ?? s;
+```
