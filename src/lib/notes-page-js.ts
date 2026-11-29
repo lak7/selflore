@@ -193,7 +193,7 @@ export const PAGE_JS = String.raw`
     if (cluster && DATA.server) {
       var n = clusterCount(cluster);
       sel.appendChild(h("div", { class: "selrow" },
-        n ? h("button", { class: "btn primary", text: n === 1 ? "Test this note" : "Test these " + n + " notes", onclick: function () { startTest(cluster); } }) : null,
+        n ? h("button", { class: "btn primary", text: "Test me · " + plural(n, "question", "questions"), onclick: function () { startTest(cluster); } }) : null,
         h("span", { text: n ? "A short test on " + scopeText(cluster) + ": what you missed last time first, then " + (cluster.q ? "the notes this search shows." : "what you haven't been asked.")
                               : "Nothing to test in " + scopeText(cluster) + " right now." })));
     }
@@ -322,20 +322,24 @@ export const PAGE_JS = String.raw`
       h("span", { class: "awhy", text: a.hot_notes + " of " + plural(a.notes, "note", "notes") + ": " + a.why.join("; ") }));
   }
   function showArea(a) { state.project = a.project; state.skill = a.topic; state.q = ""; search.value = ""; state.all = true; state.view = "list"; render(); window.scrollTo(0, 0); }
-  function hotAreas() { return (DATA.hot || []).filter(function (a) { return !state.project || a.project === state.project; }); }
+  // The areas are worked out over all time; the project and topic filters narrow them.
+  function hotAreas() { return (DATA.hot || []).filter(function (a) { return (!state.project || a.project === state.project) && (!state.skill || a.topic === state.skill); }); }
+  function hottestNote(a) {
+    return DATA.entries.filter(function (e) { return e.project === a.project && e.skill === a.topic && e.status !== "suppressed" && e.heat != null; })
+      .sort(function (x, y) { return y.heat - x.heat || (x.id < y.id ? -1 : 1); })[0];
+  }
   var NOTHING_STUCK = "Nothing stands out yet. An area shows up here when you ask about it again, a test keeps failing in its files, or you miss a question on it.";
   function renderRail() {
     var el = $("rail"); el.textContent = "";
     var hot = hotAreas();
     el.appendChild(h("h2", { text: "Where you get stuck" }));
     if (!hot.length) { el.appendChild(h("p", { class: "quietnote", text: NOTHING_STUCK })); return; }
-    el.appendChild(h("p", { class: "sub", text: "Read from what you did: asking again, tests that kept failing, missed answers." }));
+    el.appendChild(h("p", { class: "sub", text: (state.all ? "" : "Over all time. ") + "Read from what you did: asking again, tests that kept failing, missed answers." }));
     hot.slice(0, 5).forEach(function (a) {
       el.appendChild(areaRow(a, function () {
-        // Open the area on the map; if this grouping has no hub for it, show its notes instead.
-        if (state.group === "kind") { state.group = "project"; render(); }
-        var g = activeGraph();
-        if (!g || !g.focus(state.group === "project" ? a.project : a.topic)) showArea(a);
+        // Fly to the hottest note of the area; if it isn't on the map right now, show the area's notes instead.
+        var top = hottestNote(a), g = activeGraph();
+        if (!top || !g || !g.focus(top.id)) showArea(a);
       }));
     });
     if (hot.length > 5) el.appendChild(h("button", { class: "more", text: "All " + hot.length + " areas", onclick: function () { state.view = "stats"; render(); window.scrollTo(0, 0); } }));
@@ -369,7 +373,7 @@ export const PAGE_JS = String.raw`
     var stuck = h("section", { class: "sec" }, h("h2", { text: "Where you get stuck" }));
     var hot = hotAreas();
     if (!hot.length) stuck.appendChild(h("p", { class: "quietnote", text: NOTHING_STUCK }));
-    else stuck.appendChild(h("p", { class: "sub", text: "Pick an area to see its notes and test yourself on it." }));
+    else stuck.appendChild(h("p", { class: "sub", text: (state.all ? "" : "Over all time. ") + "Pick an area to see its notes and test yourself on it." }));
     hot.forEach(function (a) { stuck.appendChild(areaRow(a, function () { showArea(a); })); });
     el.appendChild(stuck);
 
@@ -473,11 +477,14 @@ export const PAGE_JS = String.raw`
     wrapEl.classList.toggle("three", state.dim === "3d");
     holder.hidden = !three; canvasEl.hidden = state.dim === "3d";
 
-    var projects = {};
-    live.forEach(function (e) { projects[e.project] = true; });
+    // The caption and the legend name what the rings are in this grouping.
+    var GROUP_WORD = { project: ["project", "projects"], skill: ["topic", "topics"], kind: ["kind", "kinds"] }[state.group];
+    var groups = {};
+    live.forEach(function (e) { groups[e[state.group] || "(none)"] = true; });
+    $("lgroup").textContent = "A " + GROUP_WORD[0];
     var cap = $("gcap"); cap.textContent = "";
     cap.appendChild(h("b", { text: "selflore" }));
-    cap.appendChild(document.createTextNode(" · " + [plural(live.length, "note", "notes"), plural(Object.keys(projects).length, "project", "projects"),
+    cap.appendChild(document.createTextNode(" · " + [plural(live.length, "note", "notes"), plural(Object.keys(groups).length, GROUP_WORD[0], GROUP_WORD[1]),
       live.some(isStuck) ? live.filter(isStuck).length + " where you get stuck" : null].filter(Boolean).join(" · ")));
 
     if (state.dim === "3d") {

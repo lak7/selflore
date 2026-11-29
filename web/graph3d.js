@@ -12,9 +12,9 @@ import * as THREE from "three";
 
 const STAGE = "#0b0b0d";
 const NO_SIGNAL = [104, 108, 120]; // grey, and small: it can't be read as "settled"
-const NEUTRAL = [168, 165, 159];
+const NEUTRAL = [134, 132, 128]; // hub rings and "you": present, but quieter than any note with a signal
 const LINK = "rgba(214, 220, 235, 0.14)";
-const ELEVATION = 0.44; // radians above the disc the camera starts at
+const ELEVATION = 0.72; // radians above the disc the camera starts at: high enough to fill the stage and keep dots near one size
 const NAMED_NOTES = 4; // the hottest notes get their name on the picture
 
 function truncate(s, n) {
@@ -132,6 +132,10 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
     ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill();
     ctx.lineWidth = 9; ctx.strokeStyle = "#ffffff"; ctx.stroke();
   });
+  const hollowMap = texture((ctx, s) => {
+    ctx.beginPath(); ctx.arc(s / 2, s / 2, s / 2 - 16, 0, Math.PI * 2);
+    ctx.lineWidth = 22; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+  });
   const haloMap = texture((ctx, s) => {
     ctx.beginPath(); ctx.arc(s / 2, s / 2, s / 2 - 3, 0, Math.PI * 2);
     ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
@@ -142,6 +146,8 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
   const solid = (rgb) => once(`s${rgb}`, () => new THREE.MeshBasicMaterial({ color: color(rgb), toneMapped: false }));
   const unseen = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   const ringMat = new THREE.SpriteMaterial({ map: ringMap, color: color(NEUTRAL), transparent: true, depthWrite: false, toneMapped: false });
+  // No signal yet is a small hollow ring, as in the legend and the flat view; never a filled dot.
+  const hollowMat = new THREE.SpriteMaterial({ map: hollowMap, color: color(NO_SIGNAL), transparent: true, depthWrite: false, toneMapped: false });
   const noRay = () => {};
 
   // Bucket heat so a few hundred notes share a handful of materials.
@@ -164,10 +170,16 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
       return g;
     }
     const h = n.type === "entry" ? n.e.heat : null;
-    const rgb = n.type === "root" ? [226, 228, 233] : h == null ? NO_SIGNAL : heat.rgb(bucket(h));
-    const ball = new THREE.Mesh(sphere, solid(rgb));
-    ball.scale.setScalar(r);
-    g.add(ball);
+    if (n.type === "entry" && h == null) {
+      const hollow = new THREE.Sprite(hollowMat);
+      hollow.scale.setScalar(r * 2.3);
+      hollow.raycast = noRay; // the target below takes the click
+      g.add(hollow);
+    } else {
+      const ball = new THREE.Mesh(sphere, solid(n.type === "root" ? NEUTRAL : heat.rgb(bucket(h))));
+      ball.scale.setScalar(r);
+      g.add(ball);
+    }
     if (n.type === "entry") {
       // A generous invisible target: a 2-unit dot is hard to hit from across the map.
       const target = new THREE.Mesh(sphere, unseen);
@@ -224,8 +236,9 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
     const focal = vh / 2 / Math.tan((cam.fov * Math.PI) / 360);
     // Tier first, then whatever was showing last frame, so names don't flicker as the map turns.
     labels.sort((a, b) => a.tier - b.tier || (b.shown ? 1 : 0) - (a.shown ? 1 : 0) || a.order - b.order);
-    // Hubs are obstacles too: a note's name never lands on a ring.
+    // Rings are obstacles for a note's name (it never lands on one), but not for the hubs' own names.
     const placed = [];
+    const rings = [];
     for (const l of labels) {
       const n = l.node;
       if (l.tier !== 0 || n.type !== "hub" || n.x === undefined) continue;
@@ -233,7 +246,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
       if (c.z >= -1) continue;
       v.set(n.x, n.y, n.z).project(cam);
       const rp = (n.r * focal) / -c.z;
-      placed.push({ x: ((v.x + 1) / 2) * vw - rp, y: ((1 - v.y) / 2) * vh - rp, w: rp * 2, h: rp * 2 });
+      rings.push({ x: ((v.x + 1) / 2) * vw - rp, y: ((1 - v.y) / 2) * vh - rp, w: rp * 2, h: rp * 2 });
     }
     for (const l of labels) {
       const n = l.node;
@@ -248,7 +261,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
           x = ((v.x + 1) / 2) * vw - l.w / 2;
           y = ((1 - v.y) / 2) * vh + ((n.r || 3) * focal) / -c.z + 5;
           show = x > 4 && y > 48 && x + l.w < vw - 4 && y + l.h < vh - 8
-            && !placed.some((p) => x < p.x + p.w + 6 && p.x < x + l.w + 6 && y < p.y + p.h + 2 && p.y < y + l.h + 2);
+            && !(l.tier ? placed.concat(rings) : placed).some((p) => x < p.x + p.w + 6 && p.x < x + l.w + 6 && y < p.y + p.h + 2 && p.y < y + l.h + 2);
         }
       }
       if (show) {
@@ -441,7 +454,7 @@ window.selfloreGraph3d = function selfloreGraph3d(opts) {
   return {
     setData, resize, closePanel, hasPanel: () => !panel.hidden, zoom, setLabels, pause, resume,
     fit: () => { moved = false; fit(500); },
-    /** Open the hub with this key, if the current grouping has one. */
-    focus: (key) => { const n = byId[`hub:${key}`]; if (n) select(n); return !!n; },
+    /** Open a note by id, or the hub with this key, if it is on the map. */
+    focus: (id) => { const n = byId[id] || byId[`hub:${id}`]; if (n) select(n); return !!n; },
   };
 };

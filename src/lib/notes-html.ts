@@ -227,6 +227,7 @@ export function renderNotesHtml(data: NotesData): string {
         <div class="legend" aria-label="Dot colour is heat">
           <span>Settled</span><span class="heatbar" id="heatbar" aria-hidden="true"></span><span>Stuck</span>
           <span><i class="hdot none" aria-hidden="true"></i>No signal yet</span>
+          <span><i class="hring" aria-hidden="true"></i><span id="lgroup">A project</span></span>
         </div>
         <div class="gcap" id="gcap"></div>
       </div>

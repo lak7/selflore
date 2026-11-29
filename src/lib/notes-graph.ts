@@ -21,7 +21,7 @@ export const GRAPH_CSS = String.raw`
 .gctl.tl { top: 12px; left: 12px; }
 .gctl.tr { top: 12px; right: 12px; }
 .gctl.br { bottom: 12px; right: 12px; flex-direction: column; gap: 4px; }
-.gctl.bl { bottom: 12px; left: 16px; right: 60px; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.gctl.bl { bottom: 12px; left: 12px; max-width: calc(100% - 72px); flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--stage) 82%, transparent); }
 .gctl .seg, .gctl .btn, .gctl .chip { background: color-mix(in srgb, var(--surface) 90%, transparent); }
 .gctl .seg button[aria-pressed="true"] { background: var(--accent-soft); }
 .legend { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; }
@@ -31,8 +31,11 @@ export const GRAPH_CSS = String.raw`
 .ghint { position: absolute; left: 12px; right: 12px; top: 56px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 13px; pointer-events: none; z-index: 2; }
 .ghint button { pointer-events: auto; }
 .gempty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
-.g3labels { overflow: hidden; }
-.g3l { position: absolute; left: 0; top: 0; display: flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 0 3px var(--stage), 0 0 6px var(--stage), 0 1px 2px var(--stage); opacity: 0; transition: opacity 0.15s ease-out; will-change: transform; }
+.g3labels { overflow: hidden; z-index: 1; }
+.gwrap .float-tooltip-kap { z-index: 2; }
+.hring { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--faint); display: inline-block; flex-shrink: 0; }
+.legend .hdot.none { width: 8px; height: 8px; }
+.g3l { position: absolute; left: 0; top: 0; display: flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text); text-shadow: 0 0 3px var(--stage), 0 0 6px var(--stage), 0 1px 2px var(--stage); opacity: 0; transition: opacity 0.15s ease-out; will-change: transform; }
 .g3l.minor { font-weight: 500; color: var(--muted); }
 .g3l .hdot { width: 6px; height: 6px; }
 .g3tip { max-width: 320px; font-size: 13px; line-height: 1.4; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
@@ -53,7 +56,7 @@ export const GRAPH_CSS = String.raw`
   .gwrap { height: min(72vh, 100vw); min-height: 360px; }
 }
 @media (max-width: 640px) {
-  .gpanel { top: auto; left: 12px; right: 12px; width: auto; max-height: 64%; }
+  .gpanel { top: 56px; left: 12px; right: 12px; width: auto; }
   .gctl.tl .seg button, .gctl.tr .seg button { padding: 0 8px; }
   /* A phone has pinch to zoom; keep only "fit", and the one-line legend. */
   #gzoomin, #gzoomout, .gcap { display: none; }
@@ -142,7 +145,7 @@ function selfloreGraphPanel(opts, panel, node, api) {
   var actions = h("div", { class: "actions" });
   var scope = node.group === "project" ? { project: node.key } : node.group === "skill" ? { skill: node.key } : null;
   var n = scope && opts.canTest ? opts.clusterCount(scope) : 0;
-  if (n) actions.appendChild(h("button", { class: "btn primary", text: n === 1 ? "Test this note" : "Test these " + n + " notes", onclick: function () { opts.onTest(scope); } }));
+  if (n) actions.appendChild(h("button", { class: "btn primary", text: "Test me · " + (n === 1 ? "1 question" : n + " questions"), onclick: function () { opts.onTest(scope); } }));
   actions.appendChild(h("button", { class: "btn", text: "Show in Notes", onclick: function () { opts.onFilter(node.group, node.key); } }));
   panel.appendChild(actions);
   if (scope && opts.canTest && !n) panel.appendChild(h("p", { class: "sub", text: "Nothing to test here right now: everything has been asked and passed." }));
@@ -576,8 +579,8 @@ function selfloreGraph(opts) {
     zoom: function (factor) { touched = true; zoomBy(factor, width / 2, height / 2); },
     fit: function () { touched = false; fit(false); },
     setLabels: function (on) { labelsOn = !!on; draw(); },
-    /** Open the hub with this key, if the current grouping has one. */
-    focus: function (key) { var n = byId["hub:" + key]; if (n) select(n); return !!n; },
+    /** Open a note by id, or the hub with this key, if it is on the map. */
+    focus: function (id) { var n = byId[id] || byId["hub:" + id]; if (n) select(n); return !!n; },
   };
 }
 `;

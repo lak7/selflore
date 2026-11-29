@@ -61,6 +61,7 @@ code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding: 0 8px; }
 .btn.quiet:hover:not(:disabled) { color: var(--text); border-color: transparent; }
 .btn.icon { width: 32px; min-height: 32px; padding: 0; }
+.btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
 .btn kbd { margin-left: 4px; }
 
 /* ---- one line of facts, the active filters, and the time range ---- */
@@ -188,6 +189,11 @@ kbd { font-size: 12px; border: 1px solid var(--border); border-radius: 6px; padd
 
 footer { margin-top: 32px; color: var(--faint); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
 
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  .seg button, .chip, .btn, .copy, .more { min-height: 44px; }
+  .btn.icon { width: 44px; }
+}
 @media (max-width: 960px) {
   .map { grid-template-columns: 1fr; gap: 16px; }
   .rail { max-height: none; }
