@@ -253,7 +253,7 @@ export function renderNotesHtml(data: NotesData): string {
     <div id="selrow"></div>
     <main id="list"></main>
   </section>
-  <section id="statsview" class="col" hidden aria-label="Stats"></section>
+  <section id="statsview" class="stats" hidden aria-label="Stats"></section>
   </div>
   <div id="testview" class="col" hidden></div>
   <footer>

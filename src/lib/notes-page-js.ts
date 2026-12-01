@@ -379,85 +379,268 @@ export const PAGE_JS = String.raw`
     if (hot.length > 5) el.appendChild(h("button", { class: "more", text: "All " + hot.length + " areas", onclick: function () { state.view = "stats"; render(); window.scrollTo(0, 0); } }));
   }
 
-  // ---- Stats ----
+  // ---- Stats: what was captured, how well it is known, and what was done with it ----
+  // A percentage needs a few answers behind it before it means anything.
+  var MIN_ANSWERS = 5, MIN_ROW = 3, WEEKS = 12, TOP = 6, PLOT = 104;
   function pctText(pass, total) { return total ? Math.round((pass / total) * 100) + "%" : "–"; }
-  function barPanel(title, rows) {
-    var box = h("div", null, h("h3", { text: title }));
-    rows.forEach(function (r) {
-      var fill = h("span", { class: "fill" }); fill.style.width = (r.total ? (r.pass / r.total) * 100 : 0) + "%";
-      box.appendChild(h("div", { class: "bar", title: r.pass + " of " + r.total + " right" },
-        h("span", { class: "name", text: r.name }),
-        h("span", { class: "track" }, fill),
-        h("span", { class: "val" }, h("b", { text: pctText(r.pass, r.total) }), " · " + r.pass + "/" + r.total)));
+  function passed(list) { return list.filter(function (r) { return r.grade === "got"; }).length; }
+
+  // One small tooltip for every mark on the page that has more to say than fits on it.
+  var tipEl = h("div", { class: "tip", role: "tooltip" });
+  tipEl.hidden = true;
+  document.body.appendChild(tipEl);
+  function tip(el, text, anchor) {
+    function show() {
+      var r = (anchor || el).getBoundingClientRect();
+      tipEl.textContent = text; tipEl.hidden = false;
+      var half = tipEl.offsetWidth / 2;
+      var x = Math.max(half + 8, Math.min(document.documentElement.clientWidth - half - 8, r.left + r.width / 2));
+      tipEl.style.left = (x + window.pageXOffset) + "px";
+      tipEl.style.top = (r.top + window.pageYOffset - 6) + "px";
+    }
+    function hide() { tipEl.hidden = true; }
+    el.addEventListener("mouseenter", show); el.addEventListener("focus", show);
+    el.addEventListener("mouseleave", hide); el.addEventListener("blur", hide);
+    return el;
+  }
+
+  // One column per week. items: { label, value, part, cap, text, on, onclick }.
+  // "part" is the share of the column drawn solid (right answers); the rest is an outline.
+  function columns(items, name) {
+    var max = items.reduce(function (m, it) { return Math.max(m, it.value); }, 1);
+    var step = items.length > 8 ? 2 : 1;
+    var box = h("div", { class: "cols", role: "group", "aria-label": name });
+    items.forEach(function (it, i) {
+      var bar = null;
+      if (it.value) {
+        if (it.part == null) bar = h("span", { class: "b" });
+        else {
+          bar = h("span", { class: "b stack" });
+          if (it.part < it.value) { var rest = h("i", { class: "rest" }); rest.style.flexGrow = String(it.value - it.part); bar.appendChild(rest); }
+          if (it.part) { var got = h("i"); got.style.flexGrow = String(it.part); bar.appendChild(got); }
+        }
+        bar.style.height = Math.max(4, Math.round((it.value / max) * PLOT)) + "px";
+      }
+      var attrs = { class: "c", "aria-label": it.text };
+      if (it.on) attrs["aria-current"] = "true";
+      if (it.onclick) attrs.onclick = it.onclick; else attrs.tabindex = "0";
+      var cap = it.value ? h("span", { class: "v", text: it.cap || String(it.value) }) : null;
+      var c = h(it.onclick ? "button" : "div", attrs, cap, bar,
+        (items.length - 1 - i) % step === 0 ? h("span", { class: "x", text: it.label }) : null);
+      box.appendChild(tip(c, it.text, cap));
     });
     return box;
   }
-  function groupRows(rs, key, byName) {
+  function weekName(w) { return w === DATA.week_start ? "This week" : "Week of " + shortDate(w); }
+  function lastWeeks(from) {
+    var out = [], w = DATA.week_start;
+    while (out.length < WEEKS && w >= from) { out.unshift(w); w = addDays(w, -7); }
+    return out;
+  }
+
+  // How many notes carry each value, most first. Each row opens those notes.
+  function countBy(list, values) {
+    var g = {};
+    list.forEach(function (e) { values(e).forEach(function (v) { if (v) g[v] = (g[v] || 0) + 1; }); });
+    return Object.keys(g).map(function (k) { return { name: k, n: g[k] }; }).sort(function (a, b) { return b.n - a.n || (a.name < b.name ? -1 : 1); });
+  }
+  function rankList(title, rows, onpick) {
+    var box = h("div", null, h("h3", { class: "label", text: title }));
+    var max = rows.length ? rows[0].n : 1;
+    rows.slice(0, TOP).forEach(function (r) {
+      var bar = h("i");
+      bar.style.width = "calc((100% - 44px) * " + (r.n / max).toFixed(3) + ")";
+      box.appendChild(h("button", { class: "rank", title: "Show these notes", onclick: function () { onpick(r.name); } },
+        h("span", { class: "name", text: r.name }), h("span", { class: "m" }, bar, h("b", { text: String(r.n) }))));
+    });
+    if (rows.length > TOP) box.appendChild(h("p", { class: "quietnote", text: "and " + (rows.length - TOP) + " more" }));
+    return box;
+  }
+  function pick(key, value) { state[key] = value; state.q = ""; search.value = ""; state.view = "list"; render(); window.scrollTo(0, 0); }
+
+  // Project + topic groups with at least one warm note, warmest first. The Map's list only has
+  // the stuck ones; this one also says where things are merely warm.
+  function warmAreas(list) {
+    var g = {};
+    list.forEach(function (e) { var k = e.project + "\n" + (e.skill || ""); (g[k] = g[k] || []).push(e); });
+    return Object.keys(g).map(function (k) {
+      var items = g[k], warm = items.filter(function (e) { return e.heat != null && e.heat >= HEAT.WARM; });
+      if (!warm.length) return null;
+      var kinds = {};
+      warm.forEach(function (e) { (e.heat_why || []).forEach(function (w) { w = w.replace(/ \([^)]*\)$/, ""); kinds[w] = (kinds[w] || 0) + 1; }); });
+      var why = Object.keys(kinds).sort(function (a, b) { return kinds[b] - kinds[a] || (a < b ? -1 : 1); }).slice(0, 3)
+        .map(function (w) { return kinds[w] > 1 ? w + " ×" + kinds[w] : w; });
+      return { project: items[0].project, topic: items[0].skill || "", heat: HEAT.group(items.map(function (e) { return e.heat; })), notes: items.length, hot_notes: warm.length, why: why };
+    }).filter(Boolean).sort(function (a, b) { return b.heat - a.heat || b.hot_notes - a.hot_notes || (a.topic < b.topic ? -1 : 1); });
+  }
+
+  // Right answers per row, weakest first. Rows with too few answers are left out and counted.
+  function gradeRows(rs, key) {
     var g = {};
     rs.forEach(function (r) { var k = key(r); if (!k) return; g[k] = g[k] || { name: k, pass: 0, total: 0 }; g[k].total++; if (r.grade === "got") g[k].pass++; });
-    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return byName ? (a.name < b.name ? -1 : 1) : b.total - a.total || (a.name < b.name ? -1 : 1); });
+    var all = Object.keys(g).map(function (k) { return g[k]; });
+    return { all: all, rows: all.filter(function (r) { return r.total >= MIN_ROW; })
+      .sort(function (a, b) { return a.pass / a.total - b.pass / b.total || b.total - a.total || (a.name < b.name ? -1 : 1); }) };
   }
+  function weakest(rs, key) {
+    var row = gradeRows(rs, key).rows.filter(function (r) { return r.pass < r.total; })[0];
+    return row ? row.name : null;
+  }
+  function meterList(title, rs, key) {
+    var graded = gradeRows(rs, key), all = graded.all, rows = graded.rows;
+    var box = h("div", null, h("h3", { class: "label", text: title }));
+    rows.slice(0, TOP).forEach(function (r) {
+      var fill = h("span", { class: "fill" }); fill.style.width = (r.pass / r.total) * 100 + "%";
+      box.appendChild(h("div", { class: "bar" },
+        h("span", { class: "name", text: r.name }),
+        h("span", { class: "track" }, fill),
+        h("span", { class: "val" }, h("b", { text: pctText(r.pass, r.total) }), " · " + r.pass + " of " + r.total)));
+    });
+    var left = all.length - Math.min(rows.length, TOP);
+    if (!rows.length) box.appendChild(h("p", { class: "quietnote", text: "None has " + MIN_ROW + " answers yet." }));
+    else if (left) box.appendChild(h("p", { class: "quietnote", text: left + " more, most with fewer than " + MIN_ROW + " answers" }));
+    return box;
+  }
+
   function renderStats(shown) {
     var el = $("statsview"); el.textContent = "";
+    tipEl.hidden = true;
+    if (!shown.length) {
+      el.appendChild(h("div", { class: "empty wide" },
+        h("strong", { text: DATA.entries.length ? "No notes in view" : "Nothing captured yet" }),
+        DATA.entries.length ? "Try another week, All time, or remove a filter." : "Work normally in Claude Code. Notes land here as the work happens."));
+      return;
+    }
     var byId = {};
     shown.forEach(function (e) { byId[e.id] = e; });
     var rs = (DATA.results || []).filter(function (r) { return byId[r.entry_id]; });
+    var live = shown.filter(function (e) { return e.status !== "suppressed"; });
 
-    // 1. Where you get stuck.
-    var stuck = h("section", { class: "sec" }, h("h2", { text: "Where you get stuck" }));
-    var hot = hotAreas();
-    if (!hot.length) stuck.appendChild(h("p", { class: "quietnote", text: NOTHING_STUCK }));
-    else stuck.appendChild(h("p", { class: "sub", text: (state.all ? "" : "Over all time. ") + "Pick an area to see its notes and test yourself on it." }));
-    hot.forEach(function (a) { stuck.appendChild(areaRow(a, function () { showArea(a); })); });
-    el.appendChild(stuck);
+    // 1. What you captured: works from the first note, before anything has been asked or tested.
+    var cap = h("section", { class: "sec" }, h("h2", { text: "What you captured" }));
+    var projects = countBy(shown, function (e) { return [e.project]; }), topics = countBy(shown, topicsOf);
+    var first = shown.reduce(function (m, e) { return e.date < m ? e.date : m; }, shown[0].date);
+    cap.appendChild(facts(h("p", { class: "figs" }), [
+      [shown.length, shown.length === 1 ? "note" : "notes"],
+      [projects.length, (projects.length === 1 ? "project" : "projects") + (state.all ? ", since " + shortDate(first) : ", " + (state.week === DATA.week_start ? "this week" : "week of " + shortDate(state.week)))],
+    ]));
+    // The weeks show every note the filters allow, whatever the range, so a single week has its context.
+    var perWeek = {};
+    DATA.entries.forEach(function (e) { if (matches(e)) { var w = monday(e.date); perWeek[w] = (perWeek[w] || 0) + 1; } });
+    var weeks = lastWeeks(earliest);
+    cap.appendChild(h("h3", { class: "label", text: "Notes per week" + (earliest < weeks[0] ? ", last " + WEEKS + " weeks" : "") }));
+    cap.appendChild(columns(weeks.map(function (w) {
+      var n = perWeek[w] || 0;
+      return { label: shortDate(w), value: n, on: !state.all && w === state.week, text: weekName(w) + ": " + plural(n, "note", "notes"),
+        onclick: n ? function () { state.week = w; state.all = false; state.view = "list"; render(); window.scrollTo(0, 0); } : null };
+    }), "Notes per week"));
+    cap.appendChild(h("div", { class: "pair" },
+      rankList("Projects", projects, function (v) { pick("project", v); }),
+      rankList("Topics", topics, function (v) { pick("skill", v); })));
+    el.appendChild(cap);
 
-    // 2. Recall: the notes doing their job.
+    // 2. How well you know it: the same heat as the map, as one bar.
+    var know = h("section", { class: "sec" }, h("h2", { text: "How well you know it" }));
+    var counts = {};
+    HEAT.BANDS.forEach(function (b) { counts[b[0]] = 0; });
+    live.forEach(function (e) { counts[HEAT.band(e.heat)]++; });
+    var split = h("div", { class: "split", role: "img", "aria-label": HEAT.BANDS.map(function (b) { return b[1] + ": " + counts[b[0]]; }).join(", ") });
+    var bands = h("div", { class: "bands" });
+    HEAT.BANDS.forEach(function (b) {
+      var n = counts[b[0]], share = live.length ? (n / live.length) * 100 : 0;
+      var pct = !n ? "" : share < 1 ? "<1%" : Math.round(share) + "%";
+      if (n) {
+        var s = h("i", { class: b[2] == null ? "none" : "" });
+        s.style.flexGrow = String(n);
+        if (b[2] != null) { s.style.setProperty("--hd", HEAT.color(b[2])); s.style.setProperty("--hl", HEAT.color(b[2], null, true)); }
+        split.appendChild(tip(s, b[1] + ": " + plural(n, "note", "notes") + " (" + pct + ")"));
+      }
+      bands.appendChild(HEAT.dot(h, b[2]));
+      bands.appendChild(h("span", { class: n ? "" : "zero", text: b[1] }));
+      bands.appendChild(h("b", { class: n ? "" : "zero", text: String(n) }));
+      bands.appendChild(h("span", { class: "p", text: pct }));
+    });
+    know.appendChild(split);
+    know.appendChild(bands);
+    var areas = warmAreas(live);
+    if (areas.length) {
+      know.appendChild(h("h3", { class: "label", text: "Warmest areas" }));
+      areas.slice(0, 5).forEach(function (a) {
+        know.appendChild(areaRow({ project: a.project, topic: a.topic || "No topic", heat: a.heat, notes: a.notes, hot_notes: a.hot_notes, why: a.why },
+          function () { showArea(a); }));
+      });
+      know.appendChild(h("button", { class: "more", text: "Show the warmest notes first", onclick: function () { state.sort = "stuck"; state.view = "list"; render(); window.scrollTo(0, 0); } }));
+    }
+    know.appendChild(h("p", { class: "quietnote", text: "Heat is read from what you did: asking for an explanation, asking about it again, a fix that took several tries, a missed answer. No signal yet means none of that has happened around the note." }));
+    el.appendChild(know);
+
+    // 3. Tests you chose to take. No percentages until there are enough answers to mean something.
+    var tests = h("section", { class: "sec" }, h("h2", { text: "Tests you took" }));
+    var testBtn = DATA.server ? h("button", { class: "btn", text: $("testbtn").textContent, onclick: function () { startTest(null); } }) : null;
+    if (!rs.length) {
+      tests.appendChild(h("p", { class: "figs", text: "None yet on these notes. A test is something you ask for: a few questions, and you grade yourself." }));
+      if (testBtn) tests.appendChild(testBtn);
+    } else if (rs.length < MIN_ANSWERS) {
+      tests.appendChild(facts(h("p", { class: "figs" }), [[rs.length, (rs.length === 1 ? "answer" : "answers") + " so far"], [passed(rs), "right"]]));
+      tests.appendChild(h("p", { class: "quietnote", text: "Percentages show up after " + MIN_ANSWERS + " answers, so a single answer can't read as 100%." }));
+      if (testBtn) tests.appendChild(testBtn);
+    } else {
+      var once = rs.filter(function (r) { return !r.is_retest; }), again = rs.filter(function (r) { return r.is_retest; });
+      tests.appendChild(facts(h("p", { class: "figs" }), [
+        [rs.length, "answers"],
+        [pctText(passed(rs), rs.length), "right"],
+        once.length >= MIN_ROW ? [pctText(passed(once), once.length), "right the first time"] : null,
+        again.length >= MIN_ROW ? [pctText(passed(again), again.length), "right the second time"] : null,
+      ]));
+      var byWeek = {};
+      rs.forEach(function (r) { var w = byWeek[r.week] = byWeek[r.week] || { pass: 0, total: 0 }; w.total++; if (r.grade === "got") w.pass++; });
+      var tested = Object.keys(byWeek).sort();
+      if (tested.length > 1) {
+        tests.appendChild(h("h3", { class: "label" }, "Answers per week",
+          h("span", { class: "key" }, h("i", { class: "sw" }), "right", h("i", { class: "sw rest" }), "not right")));
+        tests.appendChild(columns(lastWeeks(tested[0]).map(function (w) {
+          var x = byWeek[w] || { pass: 0, total: 0 };
+          return { label: shortDate(w), value: x.total, part: x.pass, cap: x.pass + "/" + x.total, text: weekName(w) + ": " + x.pass + " of " + plural(x.total, "answer", "answers") + " right" };
+        }), "Answers per week"));
+      }
+      tests.appendChild(h("div", { class: "pair" },
+        meterList("Weakest topics", rs, function (r) { return byId[r.entry_id].skill; }),
+        meterList("Weakest projects", rs, function (r) { return byId[r.entry_id].project; })));
+      // The one thing to do about it: a short test on the weakest topic that still has something to ask.
+      var weak = weakest(rs, function (r) { return byId[r.entry_id].skill; });
+      var wn = weak && DATA.server ? clusterCount({ skill: weak }) : 0;
+      if (wn) tests.appendChild(h("button", { class: "btn", text: "Test me on " + weak + " · " + plural(wn, "question", "questions"), onclick: function () { startTest({ skill: weak }); } }));
+    }
+    el.appendChild(tests);
+
+    // 4. Recall: the notes doing their job outside of tests.
     var act = DATA.activity || { days: 30, asks: 0, reasks: 0, loops: 0, asked: [] };
     var all = {}; DATA.entries.forEach(function (e) { all[e.id] = e; });
     var recall = h("section", { class: "sec" }, h("h2", { text: "From your notes, last " + act.days + " days" }));
-    recall.appendChild(facts(h("p", { class: "figs" }), [
-      [act.asks, act.asks === 1 ? "question answered from your notes" : "questions answered from your notes"],
-      [act.reasks, "asked again"],
-      [act.loops, act.loops === 1 ? "fail → fix loop" : "fail → fix loops"],
-    ]));
+    if (!act.asks && !act.reasks && !act.loops) {
+      recall.appendChild(h("p", { class: "figs", text: "Nothing yet. This fills in when a question of yours is answered from a note, or a fix takes several tries." }));
+    } else {
+      recall.appendChild(facts(h("p", { class: "figs" }), [
+        [act.asks, act.asks === 1 ? "question answered from your notes" : "questions answered from your notes"],
+        act.reasks ? [act.reasks, "asked again"] : null,
+        act.loops ? [act.loops, act.loops === 1 ? "fix that took several tries" : "fixes that took several tries"] : null,
+      ]));
+    }
     var asked = (act.asked || []).filter(function (a) { return all[a.id]; });
     if (asked.length) {
-      recall.appendChild(h("div", { class: "label", text: "Notes you needed most" }));
+      recall.appendChild(h("h3", { class: "label", text: "Notes you needed most" }));
       asked.forEach(function (a) {
-        recall.appendChild(h("button", { class: "asked", onclick: function () {
-          state.q = ""; search.value = ""; state.all = true; state.view = "list"; FILTER_KEYS.forEach(function (k) { state[k] = null; }); state.project = all[a.id].project; showNote(a.id);
-        } }, h("span", { class: "n", text: a.n + "×" }), rich(h("span"), all[a.id].testable)));
+        recall.appendChild(h("button", { class: "asked", title: "Show this note", onclick: function () {
+          state.q = ""; search.value = ""; state.all = true; FILTER_KEYS.forEach(function (k) { state[k] = null; }); state.project = all[a.id].project; showNote(a.id);
+        } }, h("span", { class: "n", text: a.n + "×" }), rich(h("span", { class: "t" }), all[a.id].testable)));
       });
     }
     el.appendChild(recall);
 
-    // 3. Tests you chose to take.
-    var tests = h("section", { class: "sec" }, h("h2", { text: "Tests you took" }));
-    el.appendChild(tests);
-    if (!rs.length) {
-      tests.appendChild(h("p", { class: "quietnote", text: shown.length ? "None of the " + plural(shown.length, "note", "notes") + " in view has been tested. That is fine: a test is something you ask for." : "No notes in view. Try another week or All time." }));
-    } else {
-      var pass = function (list) { return list.filter(function (r) { return r.grade === "got"; }).length; };
-      var first = rs.filter(function (r) { return !r.is_retest; }), retest = rs.filter(function (r) { return r.is_retest; });
-      tests.appendChild(facts(h("p", { class: "figs" }), [
-        [rs.length, rs.length === 1 ? "answer" : "answers"],
-        [pctText(pass(rs), rs.length), "right"],
-        first.length ? [pctText(pass(first), first.length), "right the first time"] : null,
-        retest.length ? [pctText(pass(retest), retest.length), "right the second time"] : null,
-      ]));
-      var grid = h("div", { class: "bars" });
-      grid.appendChild(barPanel("By topic", groupRows(rs, function (r) { return byId[r.entry_id].skill; }).slice(0, 8)));
-      grid.appendChild(barPanel("By project", groupRows(rs, function (r) { return byId[r.entry_id].project; }).slice(0, 8)));
-      grid.appendChild(barPanel("By level", groupRows(rs, function (r) { return LEVEL_LABEL[byId[r.entry_id].level] || byId[r.entry_id].level; })));
-      var weeks = groupRows(rs, function (r) { return r.week; }, true).slice(-8);
-      weeks.forEach(function (w) { w.name = "Week of " + shortDate(w.name); });
-      grid.appendChild(barPanel("By week answered", weeks));
-      tests.appendChild(grid);
-    }
     var closing = [];
-    if (rs.length) closing.push("You rated yourself " + DATA.rating + "/10; " + Math.round((rs.filter(function (r) { return r.grade === "got"; }).length / rs.length) * 100) + "% of your answers here were right.");
+    if (rs.length >= MIN_ANSWERS) closing.push("You rated yourself " + DATA.rating + "/10; " + pctText(passed(rs), rs.length) + " of your answers here were right.");
     if (DATA.keep_sharp.length) closing.push("Keeping sharp: " + DATA.keep_sharp.join(", ") + ".");
-    if (closing.length) el.appendChild(h("p", { class: "quietnote", text: closing.join(" ") }));
+    if (closing.length) el.appendChild(h("p", { class: "quietnote wide", text: closing.join(" ") }));
   }
 
   // ---- Map: a 3D heat map by default, with the flat one a click away ----

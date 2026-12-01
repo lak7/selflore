@@ -65,7 +65,7 @@ export function computeHeat({ entries, results, signals, now }: HeatInput): Map<
     const [y, m, d] = e.date.split("-").map(Number);
     const captured = new Date(y, m - 1, d, 12).getTime();
     if (e.origin === "asked") add(e.id, { w: W.originAsked, ts: captured, label: "you asked to have this explained" });
-    else if (e.origin === "bugfix") add(e.id, { w: W.originBugfix, ts: captured, label: "it came out of a fail → fix loop" });
+    else if (e.origin === "bugfix") add(e.id, { w: W.originBugfix, ts: captured, label: "it came out of a fix that took several tries" });
   }
 
   for (const r of results) {
@@ -94,7 +94,7 @@ export function computeHeat({ entries, results, signals, now }: HeatInput): Map<
     const hit = new Set<string>();
     for (const p of s.paths) for (const e of byFile.get(`${s.project}\n${normPath(p)}`) ?? []) hit.add(e.id);
     for (const id of hit)
-      add(id, s.type === "loop" ? { w: W.loop, ts, label: `a fail → fix loop in its files (${day(ts)})` } : { w: W.touch, ts, label: `its files were edited without trouble (${day(ts)})` });
+      add(id, s.type === "loop" ? { w: W.loop, ts, label: `a fix in its files took several tries (${day(ts)})` } : { w: W.touch, ts, label: `its files were edited without trouble (${day(ts)})` });
   }
 
   const out = new Map<string, Heat>();

@@ -5,7 +5,7 @@ Each note starts with a header line:
 then `topics:`, `paths:` and `q:` lines, then the body (prose, optionally one fenced snippet).
 
 Heat profiles (the seeder turns them into signals and test results):
-  stuck  asked three times, three fail → fix loops in its files, missed in a test
+  stuck  asked three times, three fixes in its files that took several tries, missed in a test
   hot    asked again a week or more later, plus a loop
   warm   only how it was captured (you asked for the explanation, or it came out of a bug fix)
   mixed  missed in a test, then answered right
