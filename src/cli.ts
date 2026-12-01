@@ -1,23 +1,52 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import { focusArgs, focusCmd, notesCmd } from "./lib/commands.js";
 import { removeFiles } from "./lib/install.js";
 import { selfloreHome } from "./lib/paths.js";
+import { createUi } from "./lib/ui.js";
 
-const USAGE = `selflore — your agent wrote it, selflore remembers why
+const ui = createUi();
 
-usage:
-  npx selflore init              install skill + hooks, run onboarding (re-run to change answers)
-  npx selflore init --yes        non-interactive; keep existing config or use defaults
-  npx selflore notes             open your notes in the browser: 3D heat map, notes, stats (--project <name>; --text [--all] for plain text)
-  npx selflore focus [mode]      show or set what gets captured: details | design | mixed
-                                 --balance design|balanced|details (mixed), --project (this repo only), --reset
-  npx selflore retag             propose real topics for entries still tagged "architecture"/"debugging" (changes nothing)
-                                 --apply writes the proposal (entries are backed up first), --all re-tags every entry
-  npx selflore remove            remove skill + hooks, keep your data
-  npx selflore remove --purge    remove everything, including ${selfloreHome()}
+/** The package version, when this runs from the package (the copy under the selflore home has none). */
+function version(): string | undefined {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { name?: string; version?: string };
+    return pkg.name === "selflore" ? pkg.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-inside Claude Code:  ask how or why something in your code works, or
-                     /selflore recall <question>   /selflore test [anything]   /selflore notes   /selflore stats   /selflore log   /selflore focus`;
+function help(): string {
+  const { bold, dim, accent, row, symbols } = ui;
+  const more = (text: string): string => row("", text);
+  const slash = (names: string[]): string => names.map((c) => accent(`/selflore ${c}`)).join("   ");
+  return [
+    ui.banner(version()),
+    `  ${bold("Usage")}`,
+    row("npx selflore init", "Install the skill and hooks and set up (re-run to change answers)"),
+    row("npx selflore init --yes", "No questions: keep your config, or use the defaults"),
+    row("npx selflore notes", "Open your notes in the browser: 3D heat map, notes, stats"),
+    more("--project <name>; --text [--all] for plain text"),
+    row("npx selflore focus [mode]", "Show or set what gets captured: details | design | mixed"),
+    more("--balance design|balanced|details for mixed"),
+    more("--project for this repo only, --reset"),
+    row("npx selflore retag", 'Propose real topics for entries tagged "architecture"/"debugging"'),
+    more("Changes nothing until --apply (entries are backed up first)"),
+    more("--all re-tags every entry"),
+    row("npx selflore remove", "Remove the skill and hooks, keep your data"),
+    row("npx selflore remove --purge", `Remove everything, including ${selfloreHome()}`),
+    row("npx selflore --version", "Print the version"),
+    "",
+    `  ${bold("Inside Claude Code")}`,
+    `    ${dim("Ask how or why something in your code works, or run")}`,
+    `    ${slash(["recall <question>", "test [anything]", "notes"])}`,
+    `    ${slash(["stats", "log", "focus"])}`,
+    "",
+    `  ${symbols.spark}  ${dim("https://github.com/lak7/selflore")}`,
+    "",
+  ].join("\n");
+}
 
 async function main(): Promise<void> {
   const [cmd, ...args] = process.argv.slice(2);
@@ -25,17 +54,19 @@ async function main(): Promise<void> {
     case "init": {
       // Imported lazily: the prompt library is only needed here, not in the hook runtime.
       const { init } = await import("./init.js");
-      await init({ yes: args.includes("--yes") || args.includes("-y") });
+      await init({ yes: args.includes("--yes") || args.includes("-y"), version: version() });
       return;
     }
     case "notes": {
       const i = args.indexOf("--project");
-      console.log((await notesCmd({ all: args.includes("--all"), project: i >= 0 ? args[i + 1] : undefined, text: args.includes("--text") })).out);
+      const r = await notesCmd({ all: args.includes("--all"), project: i >= 0 ? args[i + 1] : undefined, text: args.includes("--text") });
+      console.log(ui.frame("notes", r.out));
       return;
     }
     case "focus": {
       const r = focusCmd(focusArgs(args));
-      (r.code === 0 ? console.log : console.error)(r.out);
+      if (r.code === 0) console.log(ui.frame("focus", r.out));
+      else console.error(r.out);
       process.exitCode = r.code;
       return;
     }
@@ -48,19 +79,32 @@ async function main(): Promise<void> {
         project: i >= 0 ? args[i + 1] : undefined,
         onBatch: (done, total) => process.stderr.write(`  ${done}/${total}\n`),
       });
-      (r.code === 0 ? console.log : console.error)(r.out);
+      if (r.code === 0) console.log(ui.frame("retag", r.out));
+      else console.error(r.out);
       process.exitCode = r.code;
       return;
     }
     case "remove": {
       const purge = args.includes("--purge");
       removeFiles(purge);
-      console.log(purge ? `selflore removed, including ${selfloreHome()}` : `selflore removed; data kept in ${selfloreHome()}`);
+      console.log(ui.banner(version()));
+      console.log(`  ${ui.symbols.ok}  ${ui.bold("selflore removed")}  ${ui.symbols.dot}  ${ui.dim(purge ? `including ${selfloreHome()}` : `data kept in ${selfloreHome()}`)}\n`);
       return;
     }
+    case "-v":
+    case "--version":
+      console.log(version() ?? "unknown");
+      return;
+    case undefined:
+    case "help":
+    case "-h":
+    case "--help":
+      console.log(help());
+      return;
     default:
-      console.log(USAGE);
-      if (cmd && cmd !== "help" && cmd !== "--help" && cmd !== "-h") process.exitCode = 1;
+      console.error(`Unknown command: ${cmd}`);
+      console.log(help());
+      process.exitCode = 1;
   }
 }
 

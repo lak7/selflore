@@ -13,6 +13,7 @@ import {
 } from "./lib/config.js";
 import { installFiles } from "./lib/install.js";
 import { paths } from "./lib/paths.js";
+import { createUi } from "./lib/ui.js";
 import { ratingPrompt } from "./rating-prompt.js";
 
 const BUILTIN_SHARP = ["debugging", "architecture", "fundamentals"];
@@ -160,18 +161,22 @@ async function ask(existing: Config, reinstall: boolean): Promise<Config> {
   };
 }
 
-export async function init(opts: { yes: boolean }): Promise<void> {
+export async function init(opts: { yes: boolean; version?: string }): Promise<void> {
+  const ui = createUi();
   const reinstall = configExists();
   const existing = reinstall ? readConfig() : DEFAULT_CONFIG;
+
+  console.log(ui.banner(opts.version));
 
   if (opts.yes || !process.stdin.isTTY) {
     writeConfig(existing);
     installFiles();
-    console.log(`selflore installed (${reinstall ? "kept existing config" : "default config"}) → ${paths.config()}`);
+    const kept = reinstall ? "kept existing config" : "default config";
+    console.log(`  ${ui.symbols.ok}  ${ui.bold("selflore installed")}  ${ui.symbols.dot}  ${ui.dim(`${kept} → ${paths.config()}`)}\n`);
     return;
   }
 
-  p.intro("selflore — your agent wrote it, selflore remembers why");
+  p.intro(ui.bold(reinstall ? "Update your setup" : "Set up selflore"));
   if (reinstall) p.log.info("Existing config found; your previous answers are pre-filled. Data is kept.");
   const config = await ask(existing, reinstall);
   writeConfig(config);
