@@ -258,6 +258,7 @@ export const PAGE_JS = String.raw`
     d.appendChild(h("summary", null,
       HEAT.dot(h, e.status === "suppressed" ? null : e.heat),
       rich(h("span", { class: "q" }), e.testable),
+      h("span", { class: "side" }, h("span", { class: "p", text: e.project }), h("span", { class: "d", text: shortDate(e.date) })),
       h("span", { class: "chev" }, icon("down")),
       h("span", { class: "meta", text: metaText(e) })));
     var body = paras(h("div", { class: "body" }), e.prose);
@@ -275,6 +276,8 @@ export const PAGE_JS = String.raw`
     return d;
   }
 
+  var OPEN_ROWS = 8, GROUP_ROWS = 15, OPEN_ALL = 60;
+  var groupOpen = {}, groupAll = {}, wanted = null;
   function renderList(shown) {
     var list = $("list"); list.textContent = "";
     if (DATA.entries.length === 0) {
@@ -306,12 +309,43 @@ export const PAGE_JS = String.raw`
         add(w, w === DATA.week_start ? "This week" : w === addDays(DATA.week_start, -7) ? "Last week" : "Week of " + shortDate(w), e);
       });
     }
+    // A few hundred notes is a long page, so groups fold. The first ones start open (enough to fill
+    // a screen), a search or a short result opens everything, and a long group shows its first rows.
+    var narrowed = state.q || ((!state.all || FILTER_KEYS.some(function (k) { return state[k]; })) && shown.length <= OPEN_ALL);
+    var seen = 0;
     order.forEach(function (key) {
-      var g = groups[key];
-      var sec = h("section", { class: "group" }, h("h2", null, g.label, h("span", { class: "c", text: String(g.items.length) })));
-      g.items.forEach(function (e) { sec.appendChild(noteRow(e)); });
+      var g = groups[key], id = state.sort + ":" + key;
+      if (wanted && g.items.some(function (e) { return e.id === wanted; })) groupOpen[id] = groupAll[id] = true;
+      var open = id in groupOpen ? groupOpen[id] : narrowed || seen < OPEN_ROWS;
+      seen += g.items.length;
+      var head = h("summary", null, h("span", { class: "chev" }, icon("down")), h("h2", { text: g.label }), h("span", { class: "c", text: String(g.items.length) }));
+      var sec = h("details", { class: "group" }, head);
+      var built = false;
+      function build() {
+        if (built) return;
+        built = true;
+        var limit = groupAll[id] || g.items.length <= GROUP_ROWS + 3 ? g.items.length : GROUP_ROWS;
+        g.items.slice(0, limit).forEach(function (e) { sec.appendChild(noteRow(e)); });
+        if (limit === g.items.length) return;
+        var rest = h("div", { class: "rest" }, h("button", { class: "more", text: "Show " + (g.items.length - limit) + " more", onclick: function () {
+          groupAll[id] = true;
+          g.items.slice(limit).forEach(function (e) { sec.insertBefore(noteRow(e), rest); });
+          sec.removeChild(rest);
+        } }));
+        sec.appendChild(rest);
+      }
+      if (open) { sec.open = true; build(); }
+      // The click comes before the browser flips "open": remember what the user chose, and fill on first open.
+      head.addEventListener("click", function () { groupOpen[id] = !sec.open; if (!sec.open) build(); });
       list.appendChild(sec);
     });
+    wanted = null;
+  }
+  // Jump to one note in the list, unfolding whatever hides it.
+  function showNote(id) {
+    wanted = id; state.view = "list"; render();
+    var c = $(id);
+    if (c) { c.open = true; c.scrollIntoView({ block: "center" }); }
   }
 
   // ---- "Where you get stuck": read from what you did, not from tests you were made to take ----
@@ -391,8 +425,7 @@ export const PAGE_JS = String.raw`
       recall.appendChild(h("div", { class: "label", text: "Notes you needed most" }));
       asked.forEach(function (a) {
         recall.appendChild(h("button", { class: "asked", onclick: function () {
-          state.q = ""; search.value = ""; state.all = true; state.view = "list"; FILTER_KEYS.forEach(function (k) { state[k] = null; }); state.project = all[a.id].project; render();
-          var c = $(a.id); if (c) { c.open = true; c.scrollIntoView({ block: "center" }); }
+          state.q = ""; search.value = ""; state.all = true; state.view = "list"; FILTER_KEYS.forEach(function (k) { state[k] = null; }); state.project = all[a.id].project; showNote(a.id);
         } }, h("span", { class: "n", text: a.n + "×" }), rich(h("span"), all[a.id].testable)));
       });
     }

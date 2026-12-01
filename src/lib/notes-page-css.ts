@@ -110,20 +110,37 @@ code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .fpanel .vals { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .fpanel .search { flex: 0 1 200px; min-height: 32px; }
 .selrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 13px; }
-.group { margin-top: 24px; }
-.group > h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 4px; display: flex; gap: 8px; align-items: baseline; }
-.group > h2 .c { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Notes are grouped (by week, or by how stuck). A group folds; only the first ones start open. */
+#list { margin-top: 16px; }
+.group + .group { border-top: 1px solid var(--border); }
+.group[open] { padding-bottom: 16px; }
+.group > summary { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--muted); cursor: pointer; list-style: none; user-select: none; position: sticky; top: 0; z-index: 1; background: var(--bg); }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary:hover { color: var(--text); }
+.group > summary .chev { display: inline-flex; color: var(--faint); transform: rotate(-90deg); transition: transform 0.15s ease-out; }
+.group[open] > summary .chev { transform: none; }
+.group > summary h2 { font-size: 13px; font-weight: 600; color: inherit; margin: 0; }
+.group > summary .c { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.group > .rest { border-top: 1px solid var(--border); padding: 4px 0 0 22px; }
+.group > .rest .more { margin-top: 0; }
+/* A closed note is one line: the question, cut short, with its project and date. Open, it shows everything. */
 .note { border-top: 1px solid var(--border); }
 .note.suppressed > summary { opacity: 0.6; }
-.note > summary { display: grid; grid-template-columns: 10px minmax(0, 1fr) 16px; gap: 4px 12px; align-items: baseline; padding: 12px 4px; cursor: pointer; list-style: none; }
+.note > summary { display: grid; grid-template-columns: 10px minmax(0, 1fr) 176px 16px; gap: 4px 12px; align-items: center; min-height: 44px; padding: 8px 4px; cursor: pointer; list-style: none; }
 .note > summary::-webkit-details-marker { display: none; }
-.note > summary .hdot { align-self: start; margin-top: 6px; }
-.note > summary .chev { color: var(--faint); align-self: center; display: inline-flex; transition: transform 0.15s ease-out; }
+.note > summary .chev { color: var(--faint); display: inline-flex; transition: transform 0.15s ease-out; }
 .note[open] > summary .chev { transform: rotate(180deg); }
-.note .q { font-size: 15px; font-weight: 500; line-height: 1.45; text-wrap: pretty; }
-.note[open] > summary .q { font-weight: 600; }
+.note .q { font-size: 15px; font-weight: 500; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note > summary:hover .q { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
-.note .meta { grid-column: 2; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.note .side { display: flex; justify-content: flex-end; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.note .side .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.note .side .d::before { content: "·"; margin: 0 6px; }
+.note .meta { display: none; grid-column: 2 / -1; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.note[open] > summary { padding: 12px 4px; }
+.note[open] > summary .hdot { align-self: start; margin-top: 6px; }
+.note[open] > summary .q { grid-column: 2 / 4; font-weight: 600; overflow: visible; white-space: normal; text-wrap: pretty; }
+.note[open] > summary .side { display: none; }
+.note[open] > summary .meta { display: block; }
 .q code, .body p code, .qcard p code, .area code, .asked code, .related code, .summary li code { font-size: 13px; background: var(--surface-2); padding: 1px 4px; border-radius: 6px; }
 .related code, .summary li code { font-size: 12px; }
 .qcard .q code { font-size: 15px; }
@@ -209,5 +226,11 @@ footer { margin-top: 32px; color: var(--faint); font-size: 12px; display: flex; 
   .fpanel .k { line-height: 1.55; margin-top: 8px; }
   .qcard { padding: 16px; }
   .note .body { padding-left: 4px; }
+  /* Too narrow for one line to say anything: two lines, and the date alone beside them. */
+  .note:not([open]) > summary { align-items: start; }
+  .note:not([open]) > summary .q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .note:not([open]) > summary .hdot { margin-top: 6px; }
+  .note > summary { grid-template-columns: 10px minmax(0, 1fr) auto 16px; }
+  .note .side .p, .note .side .d::before { display: none; }
 }
 `;

@@ -47,7 +47,8 @@ export const GRAPH_CSS = String.raw`
 .gpanel .counts dt { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .gpanel .counts dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
 .gpanel .note { border-top: 0; }
-.gpanel .note > summary { padding-top: 4px; }
+.gpanel .note > summary { padding-top: 4px; grid-template-columns: 10px minmax(0, 1fr) auto 16px; }
+.gpanel .note .side .p, .gpanel .note .side .d::before { display: none; }
 .gpanel .note .body { padding-left: 4px; }
 .gpanel .related { margin-top: 16px; }
 .gpanel .related button { display: block; width: 100%; text-align: left; font-size: 13px; line-height: 1.45; color: var(--text); background: transparent; border: 0; border-top: 1px solid var(--border); padding: 8px 4px; }
