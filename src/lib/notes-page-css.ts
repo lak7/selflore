@@ -46,7 +46,8 @@ code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 /* ---- header: brand, the three views, the test ---- */
 .top { display: flex; align-items: center; gap: 16px; min-height: 40px; }
 .brand { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
-.mark { width: 28px; height: 28px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 600; font-size: 15px; }
+/* The logo is an alpha mask painted in the text colour, so one image serves both themes. */
+.mark { display: block; flex-shrink: 0; height: 28px; aspect-ratio: var(--logo-ratio); background: var(--text); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .brand h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
 .top .spacer { flex: 1; }
 .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 2px; gap: 2px; }

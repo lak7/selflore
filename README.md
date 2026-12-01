@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/selflore-mark.png">
+    <img src="public/selflore-mark-dark.png" alt="The selflore logo: an S above the pages of an open book" width="128">
+  </picture>
+</p>
+
 # selflore
 
 **Your agent wrote it. selflore remembers why.**
@@ -113,9 +120,6 @@ npm install
 npm run build        # tsc, then bundles the 3D graph into dist/vendor
 npm test
 SELFLORE_HOME=/tmp/sl CLAUDE_HOME=/tmp/cl node dist/cli.js init --yes   # sandboxed install
-npm run demo         # 62 made-up notes with signals and test results, opened in the browser
 ```
-
-`npm run demo` builds a throwaway install in `~/selflore-demo` (`--dir` to change it) and never touches `~/.selflore`. The notes are in `scripts/demo/notes.txt`. It also makes one small git repo per made-up project, so you can try the whole thing in Claude Code: `cd ~/selflore-demo/projects/acme/checkout && SELFLORE_HOME=~/selflore-demo/home claude`.
 
 MIT

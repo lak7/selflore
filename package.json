@@ -30,7 +30,6 @@
   "scripts": {
     "build": "tsc && node scripts/bundle-graph3d.mjs",
     "test": "vitest run",
-    "demo": "npm run build && node scripts/demo/seed.mjs --open",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

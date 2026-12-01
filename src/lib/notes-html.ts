@@ -4,6 +4,7 @@ import { computeHeat, hotAreas, type Heat, type HotArea } from "./heat.js";
 import { computeLinks } from "./links.js";
 import { DAY_MS, readSignals, REASK_AFTER_DAYS, type Signal } from "./signals.js";
 import { GRAPH_CSS, GRAPH_JS } from "./notes-graph.js";
+import { FAVICON, LOGO_MASK, LOGO_MASK_RATIO } from "./logo.js";
 import { PAGE_CSS } from "./notes-page-css.js";
 import { PAGE_JS } from "./notes-page-js.js";
 import { entryStatus, weekOfDate, weekStart, type EntryStatus } from "./notes.js";
@@ -151,12 +152,6 @@ export function embedJson(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-const FAVICON =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#4f46e5"/><text x="16" y="22" font-family="system-ui,sans-serif" font-size="18" font-weight="700" text-anchor="middle" fill="#fff">s</text></svg>',
-  );
-
 // Icons are drawn, one stroke weight, and inherit the text colour.
 const svg = (d: string) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
@@ -174,13 +169,14 @@ export function renderNotesHtml(data: NotesData): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>selflore notes</title>
-<link rel="icon" href="${FAVICON}">
-<style>${PAGE_CSS}${GRAPH_CSS}</style>
+<link rel="icon" type="image/png" href="${FAVICON}">
+<style>:root { --logo: url("${LOGO_MASK}"); --logo-ratio: ${LOGO_MASK_RATIO}; }
+${PAGE_CSS}${GRAPH_CSS}</style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><div class="mark" aria-hidden="true">s</div><h1>selflore</h1></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><h1>selflore</h1></div>
     <div class="seg" id="viewseg" role="group" aria-label="View">
       <button data-view="graph" aria-pressed="true">Map</button>
       <button data-view="list" aria-pressed="false">Notes</button>
