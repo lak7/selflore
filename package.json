@@ -1,6 +1,6 @@
 {
   "name": "selflore",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Your agent wrote it. selflore remembers why. A Claude Code skill that keeps notes on what your agent built, answers your questions from them, and quizzes you only when you ask.",
   "keywords": [
     "claude",
