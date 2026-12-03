@@ -126,11 +126,11 @@ async function ask(existing: Config, reinstall: boolean): Promise<Config> {
 
   const weekly = bail(
     await p.select<"off" | "quiet" | "nudge">({
-      message: "Do you also want a weekly test?",
+      message: "Weekly test: about 10 questions on what Claude built for you that week",
       options: [
-        { value: "off", label: "No", hint: "recommended; selflore answers from your notes, and you test yourself only when you ask" },
-        { value: "quiet", label: "Yes", hint: "about 10 questions once a week, when you run /selflore test" },
-        { value: "nudge", label: "Yes, and remind me", hint: "also a one-line reminder when the week's test is overdue" },
+        { value: "nudge", label: "On, and remind me", hint: "recommended; a one-line reminder when the week's test is due" },
+        { value: "quiet", label: "On, no reminder", hint: "it runs when you type /selflore test" },
+        { value: "off", label: "Off", hint: "you only get tested when you ask for a test on something" },
       ],
       initialValue: existing.cadence === "weekly" ? (existing.nudge ? "nudge" : "quiet") : "off",
     }),
@@ -187,13 +187,15 @@ export async function init(opts: { yes: boolean; version?: string }): Promise<vo
       `skill    ${paths.skill()}`,
       `hooks    SessionStart + Stop + UserPromptSubmit in ${paths.settings()}`,
       "",
-      "Work normally. selflore never interrupts; lore is captured as you go.",
+      "Work normally. selflore notes what Claude did that you should understand.",
       "Per-project focus: run `selflore focus details --project` inside a repo.",
-      "Ask Claude how or why something in your code works: it answers from your notes.",
-      "Nothing is ever due. /selflore test <anything> quizzes you on a topic when you want it.",
+      "Ask Claude how or why something in your code works: it answers from what you were told before.",
+      config.cadence === "weekly"
+        ? "Once a week, /selflore test checks you still know it. /selflore test <anything> tests one area now."
+        : "/selflore test <anything> tests you on an area whenever you want.",
       "Restart any open Claude Code sessions to pick up the skill and hooks.",
     ].join("\n"),
     "Installed",
   );
-  p.outro("Your agent wrote it. selflore remembers why.");
+  p.outro("Ship with Claude. Still know your shit.");
 }

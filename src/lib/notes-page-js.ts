@@ -613,22 +613,22 @@ export const PAGE_JS = String.raw`
     }
     el.appendChild(tests);
 
-    // 4. Recall: the notes doing their job outside of tests.
+    // 4. Where the user still leaned on Claude: questions about their own code, re-asks, fixes that looped.
     var act = DATA.activity || { days: 30, asks: 0, reasks: 0, loops: 0, asked: [] };
     var all = {}; DATA.entries.forEach(function (e) { all[e.id] = e; });
-    var recall = h("section", { class: "sec" }, h("h2", { text: "From your notes, last " + act.days + " days" }));
+    var recall = h("section", { class: "sec" }, h("h2", { text: "Where you leaned on Claude, last " + act.days + " days" }));
     if (!act.asks && !act.reasks && !act.loops) {
-      recall.appendChild(h("p", { class: "figs", text: "Nothing yet. This fills in when a question of yours is answered from a note, or a fix takes several tries." }));
+      recall.appendChild(h("p", { class: "figs", text: "Nothing yet. This fills in when you ask Claude about your own code, or a fix takes several tries." }));
     } else {
       recall.appendChild(facts(h("p", { class: "figs" }), [
-        [act.asks, act.asks === 1 ? "question answered from your notes" : "questions answered from your notes"],
+        [act.asks, act.asks === 1 ? "question about your own code" : "questions about your own code"],
         act.reasks ? [act.reasks, "asked again"] : null,
         act.loops ? [act.loops, act.loops === 1 ? "fix that took several tries" : "fixes that took several tries"] : null,
       ]));
     }
     var asked = (act.asked || []).filter(function (a) { return all[a.id]; });
     if (asked.length) {
-      recall.appendChild(h("h3", { class: "label", text: "Notes you needed most" }));
+      recall.appendChild(h("h3", { class: "label", text: "What you keep asking about" }));
       asked.forEach(function (a) {
         recall.appendChild(h("button", { class: "asked", title: "Show this note", onclick: function () {
           state.q = ""; search.value = ""; state.all = true; FILTER_KEYS.forEach(function (k) { state[k] = null; }); state.project = all[a.id].project; showNote(a.id);

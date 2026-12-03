@@ -168,7 +168,7 @@ export function renderNotesHtml(data: NotesData): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>selflore notes</title>
+<title>selflore</title>
 <link rel="icon" type="image/png" href="${FAVICON}">
 <style>:root { --logo: url("${LOGO_MASK}"); --logo-ratio: ${LOGO_MASK_RATIO}; }
 ${PAGE_CSS}${GRAPH_CSS}</style>

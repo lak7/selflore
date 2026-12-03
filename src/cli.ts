@@ -26,7 +26,7 @@ function help(): string {
     `  ${bold("Usage")}`,
     row("npx selflore init", "Install the skill and hooks and set up (re-run to change answers)"),
     row("npx selflore init --yes", "No questions: keep your config, or use the defaults"),
-    row("npx selflore notes", "Open your notes in the browser: 3D heat map, notes, stats"),
+    row("npx selflore notes", "See what you know and where you get stuck: heat map, notes, stats"),
     more("--project <name>; --text [--all] for plain text"),
     row("npx selflore focus [mode]", "Show or set what gets captured: details | design | mixed"),
     more("--balance design|balanced|details for mixed"),

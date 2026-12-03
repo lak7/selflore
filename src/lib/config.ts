@@ -23,8 +23,8 @@ export interface Config {
   projects: Record<string, Partial<Focus>>; // per-project focus overrides, keyed by projectName()
   capture: CaptureMode;
   capture_model: CaptureModel;
-  nudge: boolean; // weekly cadence only: remind when the test is overdue
-  cadence: Cadence; // "off" (default): tests happen only when the user asks for one
+  nudge: boolean; // weekly cadence only: remind at session start when the week's test is overdue
+  cadence: Cadence; // "weekly" (default): a short test each week; "off": tests only when the user asks for one
   offers: boolean; // may selflore offer a short check after a re-ask or a repeated struggle
   last_test_at: string | null; // ISO timestamp
 }
@@ -45,7 +45,7 @@ export const DEFAULT_CONFIG: Config = {
   capture: "background",
   capture_model: "session",
   nudge: true,
-  cadence: "off",
+  cadence: "weekly",
   offers: true,
   last_test_at: null,
 };

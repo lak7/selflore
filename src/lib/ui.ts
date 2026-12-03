@@ -46,7 +46,7 @@ export const WORDMARK: string[] = [0, 1, 2, 3, 4, 5].map((row) =>
 /** Columns the banner needs: the wordmark plus its left margin. */
 export const BANNER_WIDTH = WORDMARK[0]!.length + 4;
 
-export const TAGLINE = "your agent wrote it, selflore remembers why";
+export const TAGLINE = "ship with Claude. still know your shit.";
 
 /**
  * The wordmark's colours, left to right: the notes page's indigo accent over "self", then its heat

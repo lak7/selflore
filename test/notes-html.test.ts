@@ -70,7 +70,7 @@ describe("notes page", () => {
     const file = path.join(homes.sl(), "notes.html");
     expect(r.out).toBe(`notes page written: file://${file}`);
     const html = fs.readFileSync(file, "utf8");
-    expect(html).toContain("<title>selflore notes</title>");
+    expect(html).toContain("<title>selflore</title>");
     expect(html).toContain('"initial":{"all":true,"project":"v0"}');
     expect(html).toContain("Page?");
 

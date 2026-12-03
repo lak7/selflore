@@ -14,8 +14,8 @@ const legacy = { rating: 6, keep_sharp: ["debugging"], nudge: true, cadence: "we
 describe("no debt", () => {
   const homes = useTempHomes();
 
-  it("a new install has no weekly test and may make offers", () => {
-    expect(DEFAULT_CONFIG).toMatchObject({ cadence: "off", offers: true });
+  it("a new install has the weekly test on, with its reminder, and may make offers", () => {
+    expect(DEFAULT_CONFIG).toMatchObject({ cadence: "weekly", nudge: true, offers: true });
   });
 
   it("a pre-v1 config keeps its weekly test only if the user actually took tests", () => {
@@ -24,7 +24,8 @@ describe("no debt", () => {
     expect(migrateConfig(legacy, 2).cadence).toBe("weekly");
     // Once it has `offers`, the stored choice is the user's own.
     expect(migrateConfig({ ...legacy, offers: true }, 0).cadence).toBe("weekly");
-    expect(migrateConfig({ ...legacy, offers: false, cadence: "nonsense" }, 9)).toMatchObject({ cadence: "off", offers: false });
+    // An unknown value falls back to the default, which is now the weekly test.
+    expect(migrateConfig({ ...legacy, offers: false, cadence: "nonsense" }, 9)).toMatchObject({ cadence: "weekly", offers: false });
   });
 
   it("reads the answer count from results when deciding for a pre-v1 config", () => {
@@ -38,12 +39,14 @@ describe("no debt", () => {
     expect(readConfig()).toMatchObject({ cadence: "weekly", offers: true });
   });
 
-  it("session start never mentions a test by default, however old the entries are", () => {
+  it("session start mentions the weekly test only when it is on, reminded and overdue", () => {
     writeConfig(DEFAULT_CONFIG);
     addEntry(sample("Ancient?"), { session: "s", cwd, now: new Date("2026-01-01T10:00:00Z") });
-    expect(handleSessionStart({ session_id: "abc" }, now)).not.toMatch(/test|overdue/);
-    writeConfig({ ...DEFAULT_CONFIG, cadence: "weekly" });
     expect(handleSessionStart({ session_id: "abc" }, now)).toMatch(/weekly test overdue/);
+    writeConfig({ ...DEFAULT_CONFIG, nudge: false });
+    expect(handleSessionStart({ session_id: "abc" }, now)).not.toMatch(/test|overdue/);
+    writeConfig({ ...DEFAULT_CONFIG, cadence: "off" });
+    expect(handleSessionStart({ session_id: "abc" }, now)).not.toMatch(/test|overdue/);
   });
 
   it("hands a quiz at most a test's worth of misses and the newest untested entries", () => {

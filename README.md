@@ -7,11 +7,16 @@
 
 # selflore
 
-**Your agent wrote it. selflore remembers why.**
+**Ship with Claude. Still know your shit.**
 
-selflore is a Claude Code skill. While you work, it keeps dated notes on what Claude built for you and why: the bug that was root-caused, the tradeoff that was made, the thing you asked to have explained. Later, when you ask "why does this retry twice?", Claude answers from your own notes, with the date, checked against today's code.
+When Claude writes the code, fixes the bug and makes the call, the work gets done and you learn nothing. A month later you can't explain your own codebase, and the next time it breaks you ask Claude again.
 
-Nothing is ever due. There is no weekly test unless you ask for one. selflore reads what you understand from what you do: asking about the same thing again, or the same code breaking on you again, marks it as a place you get stuck. You test yourself only on what you pick.
+selflore is a Claude Code skill that keeps you the engineer, not just the person approving diffs:
+
+- **It catches what you should have learned.** While you work, it notes what Claude built for you and why: the bug that was root-caused, the tradeoff that was made, the thing you had to ask about.
+- **It shows where you're leaning on Claude.** Asking about the same thing twice, or the same code breaking on you again and again, marks a place you get stuck. The heat map shows all of them at a glance.
+- **It tests you.** A short weekly test on what Claude did for you that week, and a test on any area whenever you ask. Each miss is explained, and comes back next time until you get it.
+- **It answers from what you were already told.** Ask "why does this retry twice?" and Claude answers from your notes, with the date, checked against today's code, so you see you've asked before.
 
 ## Install
 
@@ -26,14 +31,14 @@ A few questions:
 - **focus**: details, design or mixed, plus a balance if you pick mixed;
 - **how capture happens**: background, quiet or off;
 - the model for background capture;
-- whether you also want a weekly test (default: no);
+- **the weekly test**: on with a reminder (default), on without one, or off;
 - whether selflore may offer a 2-minute check (default: yes).
 
 Re-run `init` at any time to change your answers. Your data is kept. Restart any open Claude Code sessions afterwards.
 
 ## Use
 
-Work normally. selflore never interrupts a task.
+Work normally. selflore never stops you mid-task; the learning happens around the work, not in the middle of it.
 
 **It captures.** After turns with real work, a separate headless Claude reads the new part of the session and writes notes. What counts:
 - something you asked to have explained (the strongest signal: you just said what you didn't know);
@@ -51,14 +56,14 @@ Each note has 1–3 topics (`stripe`, `idempotency`), the files it is about, a q
 
 When that happens, selflore says so once ("Third time `src/auth/token.ts` has bitten you. Want the 2-minute version?"). At most one offer per session, never twice about the same thing in a month, and you can turn offers off.
 
-**It tests you when you ask.** `/selflore test auth flow in nebula`, or a project, or a topic. Three to five questions, graded straight away, each miss explained. A question you miss comes back first the next time you test that area. A bare `/selflore test` suggests the areas where you get stuck and lets you pick.
+**It tests you.** Once a week, `/selflore test` asks about 10 questions on that week's work (a one-line reminder at the start of a session tells you when it is due; turn the reminder or the test off in `init`). Any time, `/selflore test auth flow in nebula`, or a project, or a topic. Three to five questions, graded straight away, each miss explained. A question you miss comes back first the next time you test that area. A bare `/selflore test` suggests the areas where you get stuck and lets you pick.
 
 | Command | What it does |
 |---|---|
 | ask in plain words, or `/selflore recall <question>` | Answers from your notes, with the date, checked against the current code. |
 | `/selflore test [anything]` | A short test on a project (`nebula/v0`), a topic (`react`) or anything in your own words. Say `unfair` to drop a question for good. |
 | `/selflore notes` | Opens your notes in the browser: **Map**, **Notes** and **Stats**. In the terminal: `npx selflore notes` (`--project <name>`, or `--text` for plain text, with `--all` for every week). |
-| `/selflore stats` | Where you get stuck and why, then the results of the tests you chose to take. |
+| `/selflore stats` | Where you get stuck and why, then how your tests went. |
 | `/selflore log` | Write a note by hand. Also covers work done outside Claude Code. |
 | `/selflore focus` | What gets captured: `details`, `design` or `mixed`, globally or per project. |
 
@@ -79,7 +84,7 @@ selflore focus mixed --balance design     # mostly design
 selflore focus --reset --project          # back to the global setting
 ```
 
-**Upgrading from 0.1.** Run `npx selflore init`. Your notes are kept. Notes from before topics existed are tagged `architecture` or `debugging`; `npx selflore retag` proposes real topics for them (it changes nothing), and `npx selflore retag --apply` writes them after backing the notes up. The weekly test is switched off unless you had actually been taking it.
+**Upgrading from 0.1.** Run `npx selflore init`. Your notes are kept. Notes from before topics existed are tagged `architecture` or `debugging`; `npx selflore retag` proposes real topics for them (it changes nothing), and `npx selflore retag --apply` writes them after backing the notes up. An old config keeps the weekly test only if you had actually been taking it; re-running `init` lets you turn it on.
 
 ## Remove
 

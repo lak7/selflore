@@ -1,12 +1,12 @@
 ---
 name: selflore
-description: Keeps dated notes on what the agent built for the developer and why, so the developer keeps understanding their own code. Use it when the developer asks how or why something in their own codebase works (answer from their notes), for /selflore recall, test, log, notes, stats and focus, and for any "selflore:" line in the session context. Capture normally happens automatically in the background; check the session context line "selflore capture=<mode>" before logging anything yourself.
+description: Makes sure a developer who ships with Claude still understands what Claude built. It keeps dated notes on the work Claude did for them and why, answers their questions from those notes, finds where they keep getting stuck, and tests them on it. Use it when the developer asks how or why something in their own codebase works (answer from their notes), for /selflore recall, test, log, notes, stats and focus, and for any "selflore:" line in the session context. Capture normally happens automatically in the background; check the session context line "selflore capture=<mode>" before logging anything yourself.
 argument-hint: "recall <question> | test | log | notes | stats | focus"
 ---
 
 # selflore
 
-selflore keeps notes on what you (the agent) did *for* the user and why. The notes answer the user's questions later, with a date, and the user can ask to be tested on any topic. Nothing is ever due or overdue: never tell the user they are behind, and never suggest a test unless a `selflore:` line in the session context tells you to.
+selflore exists so the user can ship with you and still know their code. It keeps notes on what you (the agent) did *for* the user and why. The notes answer the user's questions later, with a date; the areas they keep asking about or keep breaking show where they get stuck; and short tests check that they actually understand it. Never lecture or guilt the user, and never suggest a test unless a `selflore:` line in the session context tells you to.
 
 All bookkeeping goes through the data CLI. Never edit `~/.selflore/` files by hand.
 
