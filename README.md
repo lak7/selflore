@@ -5,9 +5,13 @@
   </picture>
 </p>
 
-# selflore
+<h1 align="center">SelfLore</h1>
 
-**Ship with Claude. Still know your shit.**
+<p align="center"><strong>Ship with Claude. Still know your shit.</strong></p>
+
+<p align="center">
+  <img src="public/3d-map.png" alt="The selflore heat map: you in the middle, your topics around you, and every note as a dot that runs from slate where you're settled to glowing red where you get stuck" width="760">
+</p>
 
 When Claude writes the code, fixes the bug and makes the call, the work gets done and you learn nothing. A month later you can't explain your own codebase, and the next time it breaks you ask Claude again.
 
@@ -66,6 +70,18 @@ When that happens, selflore says so once ("Third time `src/auth/token.ts` has bi
 | `/selflore stats` | Where you get stuck and why, then how your tests went. |
 | `/selflore log` | Write a note by hand. Also covers work done outside Claude Code. |
 | `/selflore focus` | What gets captured: `details`, `design` or `mixed`, globally or per project. |
+
+### `selflore notes`
+
+```bash
+npx selflore notes     # or /selflore notes inside Claude Code
+```
+
+Opens a page in your browser that shows what you know and where you get stuck, with **Map**, **Notes** and **Stats** tabs and a **Test me** button.
+
+<p align="center">
+  <img src="public/selflore-ss.png" alt="The selflore notes page: the 3D heat map of your projects, with a list of where you get stuck beside it" width="900">
+</p>
 
 **The map.** The page opens on a 3D heat map of all your notes: you → projects (or topics) → notes, with a short "Where you get stuck" list beside it. Colour and size are heat: dim slate where things are settled, through amber, to red where you get stuck, and only a stuck note glows. A small hollow dot has no signal yet. It turns slowly and holds still while your pointer is over it. Drag to rotate, pinch or ⌘ + scroll to zoom, click a dot to see why it is the colour it is. **Flat** switches to a 2D view that is easier to read; **Labels** off gives you a picture with no project text in it. The 3D renderer ships with selflore; the page loads nothing from the internet.
 
@@ -128,3 +144,7 @@ SELFLORE_HOME=/tmp/sl CLAUDE_HOME=/tmp/cl node dist/cli.js init --yes   # sandbo
 ```
 
 MIT
+
+## License
+
+[MIT](LICENSE)
