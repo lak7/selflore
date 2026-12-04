@@ -109,6 +109,17 @@ npx selflore remove           # remove skill + hooks, keep data
 npx selflore remove --purge   # remove everything
 ```
 
+## Telemetry
+
+The `npx selflore` CLI sends one anonymous event per command: the command name, whether it succeeded, how long it took, the selflore version, Node version, platform, architecture, and a random ID stored in `~/.selflore/telemetry.json`. It never sends your notes, prompts, code, file paths, repo names, usernames or hostnames. The Claude Code hooks send nothing.
+
+Turn it off with either:
+
+```bash
+SELFLORE_TELEMETRY_DISABLED=1 npx selflore init
+DO_NOT_TRACK=1 npx selflore init
+```
+
 ## How it works
 
 - **Skill** at `~/.claude/skills/selflore/`. Claude answers from notes, writes entries, builds and grades tests.

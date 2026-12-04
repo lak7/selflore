@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { focusArgs, focusCmd, notesCmd } from "./lib/commands.js";
 import { removeFiles } from "./lib/install.js";
 import { selfloreHome } from "./lib/paths.js";
+import { sendTelemetry } from "./lib/telemetry.js";
 import { createUi } from "./lib/ui.js";
 
 const ui = createUi();
@@ -48,8 +49,51 @@ function help(): string {
   ].join("\n");
 }
 
+/** The command name sent with telemetry: a known command, or "unknown". Never the raw argument. */
+function commandName(cmd: string | undefined): string {
+  switch (cmd) {
+    case "init":
+    case "notes":
+    case "focus":
+    case "retag":
+    case "remove":
+      return cmd;
+    case "-v":
+    case "--version":
+      return "version";
+    case undefined:
+    case "help":
+    case "-h":
+    case "--help":
+      return "help";
+    default:
+      return "unknown";
+  }
+}
+
 async function main(): Promise<void> {
   const [cmd, ...args] = process.argv.slice(2);
+  const started = Date.now();
+  let threw = false;
+  try {
+    await run(cmd, args);
+  } catch (err) {
+    threw = true;
+    throw err;
+  } finally {
+    // `remove --purge` just deleted the selflore home; don't write the anonymous ID back into it.
+    if (!(cmd === "remove" && args.includes("--purge"))) {
+      await sendTelemetry({
+        command: commandName(cmd),
+        outcome: threw || (process.exitCode !== undefined && process.exitCode !== 0) ? "failure" : "success",
+        durationMs: Date.now() - started,
+        packageVersion: version(),
+      });
+    }
+  }
+}
+
+async function run(cmd: string | undefined, args: string[]): Promise<void> {
   switch (cmd) {
     case "init": {
       // Imported lazily: the prompt library is only needed here, not in the hook runtime.
