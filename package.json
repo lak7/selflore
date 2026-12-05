@@ -1,6 +1,6 @@
 {
   "name": "selflore",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Ship with Claude. Still know your code. A Claude Code skill that catches what Claude built that you didn't learn, shows where you get stuck, and tests you on it.",
   "keywords": [
     "claude",
