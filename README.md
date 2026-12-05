@@ -111,7 +111,7 @@ npx selflore remove --purge   # remove everything
 
 ## Telemetry
 
-The `npx selflore` CLI sends one anonymous event per command: the command name, whether it succeeded, how long it took, the selflore version, Node version, platform, architecture, and a random ID stored in `~/.selflore/telemetry.json`. It never sends your notes, prompts, code, file paths, repo names, usernames or hostnames. The Claude Code hooks send nothing.
+The `npx selflore` CLI sends one anonymous event per command: the command name, which known flags were used (names only, such as `--yes`; never their values), the focus mode for `focus`, whether it succeeded, the error type if it crashed (such as `TypeError`; never the message), how long it took, the selflore version, Node version, platform, architecture, whether it ran on CI, whether this was the first run on the machine, and a random ID stored in `~/.selflore/telemetry.json`. It never sends your notes, prompts, code, file paths, repo or project names, usernames or hostnames. The Claude Code hooks send nothing.
 
 Turn it off with either:
 

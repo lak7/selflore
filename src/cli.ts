@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { focusArgs, focusCmd, notesCmd } from "./lib/commands.js";
 import { removeFiles } from "./lib/install.js";
 import { selfloreHome } from "./lib/paths.js";
-import { sendTelemetry } from "./lib/telemetry.js";
+import { sendTelemetry, telemetryArgs } from "./lib/telemetry.js";
 import { createUi } from "./lib/ui.js";
 
 const ui = createUi();
@@ -75,10 +75,12 @@ async function main(): Promise<void> {
   const [cmd, ...args] = process.argv.slice(2);
   const started = Date.now();
   let threw = false;
+  let error: string | undefined;
   try {
     await run(cmd, args);
   } catch (err) {
     threw = true;
+    error = err instanceof Error ? err.name : typeof err;
     throw err;
   } finally {
     // `remove --purge` just deleted the selflore home; don't write the anonymous ID back into it.
@@ -88,6 +90,8 @@ async function main(): Promise<void> {
         outcome: threw || (process.exitCode !== undefined && process.exitCode !== 0) ? "failure" : "success",
         durationMs: Date.now() - started,
         packageVersion: version(),
+        ...telemetryArgs(cmd, args),
+        error,
       });
     }
   }
