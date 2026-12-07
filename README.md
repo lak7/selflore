@@ -13,6 +13,10 @@
   <img src="public/3d-map.png" alt="The selflore heat map: you in the middle, your topics around you, and every note as a dot that runs from slate where you're settled to glowing red where you get stuck" width="760">
 </p>
 
+<p align="center">
+  <a href="https://deepwiki.com/lak7/selflore"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+</p>
+
 When Claude writes the code, fixes the bug and makes the call, the work gets done and you learn nothing. A month later you can't explain your own codebase, and the next time it breaks you ask Claude again.
 
 selflore is a Claude Code skill that keeps you the engineer, not just the person approving diffs:
