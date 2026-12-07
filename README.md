@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://deepwiki.com/lak7/selflore"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/lak7/selflore"><img src="https://img.shields.io/badge/Ask-DeepWiki-1f6feb" alt="Ask DeepWiki"></a>
 </p>
 
 When Claude writes the code, fixes the bug and makes the call, the work gets done and you learn nothing. A month later you can't explain your own codebase, and the next time it breaks you ask Claude again.
